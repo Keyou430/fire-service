@@ -1,0 +1,20 @@
+@import "../../styles/common.scss";
+.fire-home-header { display: flex; align-items: center; gap: 22rpx; padding: 16rpx 0; }
+.fire-home-mark { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 88rpx; height: 96rpx; color: #b05a3b; border-radius: 24rpx; background: #faeae0; }
+.fire-home-header .fire-heading { font-size: 38rpx; }
+.fire-daily-card { padding: 32rpx; border: 1rpx solid #f0e4db; border-radius: 26rpx; background: linear-gradient(130deg, #fff7ef, #fffdfb); }
+.fire-daily-label { color: #a76b4d; font-size: 22rpx; }
+.fire-daily-title { margin-top: 18rpx; color: #3a3b43; font-size: 34rpx; line-height: 1.5; font-weight: 700; }
+.fire-daily-summary { display: block; margin-top: 14rpx; color: #7e7c7a; font-size: 25rpx; line-height: 1.7; }
+.fire-daily-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 28rpx; }
+.fire-floor-entry { display: flex; align-items: center; gap: 22rpx; margin-top: 16rpx; padding: 28rpx; border-radius: 24rpx; background: #fff; border: 1rpx solid #e8edf4; }
+.fire-floor-icon { width: 72rpx; height: 76rpx; display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: #5d7da5; background: #f0f5fb; border-radius: 20rpx; }
+.fire-floor-copy { flex: 1; min-width: 0; }
+.fire-floor-title { margin-bottom: 6rpx; font-size: 30rpx; font-weight: 600; }
+.fire-home-note { display: block; margin: 36rpx 6rpx 0; color: #969ca7; font-size: 22rpx; line-height: 1.8; }
+
+.fire-notice-card { padding: 28rpx; margin-bottom: 18rpx; border-radius: 20rpx; background: #fff; line-height: 1.8; }
+.fire-notice-title { color: #26364a; font-size: 30rpx; font-weight: 600; margin-bottom: 16rpx; }
+
+.fire-content-lookup { padding: 28rpx; }
+.fire-content-title { margin: 20rpx 0; height: 80rpx; padding: 0 20rpx; border: 1rpx solid #dce3ed; border-radius: 12rpx; font-size: 26rpx; }

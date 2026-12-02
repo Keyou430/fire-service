@@ -1,0 +1,34 @@
+<view class="fire-page">
+  <view class="fire-heading">消防资讯</view>
+  <text class="fire-subtitle">查看已发布的消防知识与日常安全提示</text>
+  <view class="fire-section fire-panel fire-news-search">
+    <input class="fire-search-input" value="{{keyword}}" maxlength="80" placeholder="请输入资讯标题或关键词" aria-label="资讯标题" confirm-type="search" bindinput="updateKeyword" bindconfirm="searchNews" />
+    <button class="fire-button" bindtap="searchNews" hover-class="fire-button--pressed">按标题查询</button>
+    <text class="fire-link" wx:if="{{queryKeyword}}" bindtap="showAllNews">查看全部资讯</text>
+    <text class="fire-link" bindtap="reloadNews">刷新已发布内容</text>
+  </view>
+  <text wx:if="{{queryKeyword}}" class="fire-note">标题查询：{{queryKeyword}}</text>
+  <view class="fire-section fire-panel fire-state" wx:if="{{status !== 'ready'}}">
+    <van-icon name="newspaper-o" size="40px" color="#b0bbca" />
+    <text class="fire-state-title">{{status === 'loading' ? '正在加载资讯' : status === 'empty' ? (queryKeyword ? '未找到匹配的资讯' : '暂无已发布资讯') : status === 'pending' ? '消防资讯准备中' : status === 'login' ? '登录后查看消防资讯' : '暂时无法查看资讯'}}</text>
+    <text class="fire-state-message">{{status === 'empty' ? (queryKeyword ? '请更换标题关键词后重试' : '发布后的消防资讯将在这里汇总') : message}}</text>
+    <button wx:if="{{status === 'login'}}" class="fire-button" bindtap="login" hover-class="fire-button--pressed">登录查看</button>
+    <button wx:if="{{status === 'error'}}" class="fire-button" bindtap="reloadNews" hover-class="fire-button--pressed">重新加载</button>
+  </view>
+  <block wx:else>
+    <view class="fire-news-list">
+      <view class="fire-news-row" wx:for="{{items}}" wx:key="id" data-id="{{item.id}}" bindtap="openArticle" hover-class="fire-button--pressed">
+        <image wx:if="{{item.coverUrl}}" class="fire-news-cover" src="{{item.coverUrl}}" mode="aspectFill" lazy-load="true" />
+        <view class="fire-news-copy"><view class="fire-news-title">{{item.title}}</view><text class="fire-news-summary" wx:if="{{item.summary}}">{{item.summary}}</text><text class="fire-date">{{item.date}}</text></view>
+        <van-icon name="arrow" size="13px" color="#a1acbb" />
+      </view>
+    </view>
+    <view class="fire-list-footer">
+      <text wx:if="{{loading}}">正在加载更多…</text>
+      <block wx:elif="{{loadMoreError}}"><text>{{loadMoreError}}</text><button class="fire-button" bindtap="loadMore">重试</button></block>
+      <text wx:elif="{{!hasMore}}">{{queryKeyword ? '已显示全部查询结果' : '已显示全部资讯'}}</text>
+      <text wx:else bindtap="loadMore">点击加载更多</text>
+    </view>
+  </block>
+  <view class="fire-back" bindtap="goHome">返回消防专区</view>
+</view>

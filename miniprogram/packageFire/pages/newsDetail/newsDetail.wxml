@@ -1,0 +1,28 @@
+<view class="fire-page">
+  <view class="fire-panel fire-state" wx:if="{{status !== 'ready'}}">
+    <van-icon name="description" size="40px" color="#b0bbca" />
+    <text class="fire-state-title">{{status === 'loading' ? '正在加载正文' : status === 'pending' ? '消防资讯准备中' : status === 'login' ? '登录后阅读资讯' : '资讯暂不可用'}}</text>
+    <text class="fire-state-message">{{message}}</text>
+    <button wx:if="{{status === 'login'}}" class="fire-button" bindtap="login" hover-class="fire-button--pressed">登录阅读</button>
+    <button wx:if="{{status === 'error'}}" class="fire-button" bindtap="loadArticle" hover-class="fire-button--pressed">重新加载</button>
+  </view>
+  <view class="fire-article fire-panel" wx:else>
+    <view class="fire-article-title">{{article.title}}</view>
+    <view class="fire-article-meta"><text wx:if="{{date}}">{{date}}</text><text wx:if="{{article.source}}">来源：{{article.source}}</text></view>
+    <view class="fire-linkage" wx:if="{{linksLoading || linksError || links.weather || links.notices.length}}">
+      <text wx:if="{{linksLoading}}" class="fire-note">正在核验来源与关联信息…</text>
+      <text wx:if="{{linksError}}" class="fire-note">{{linksError}}</text>
+      <view wx:if="{{links.weather}}"><text class="fire-linkage-heading">天气来源与适用时间</text><text>{{links.weather.source}} · {{links.weather.region}}</text><text>{{links.weather.title}}</text><text>适用：{{links.weather.validFromText}} 至 {{links.weather.expiresAtText}}</text><text>获取：{{links.weather.capturedAtText}}</text><text wx:if="{{links.weather.reason}}" class="fire-linkage-warning">{{links.weather.reason}}；本文为历史资讯，不代表当前有效预警。</text><text wx:for="{{links.weather.attributions}}" wx:key="*this">{{item}}</text></view>
+      <view wx:for="{{links.notices}}" wx:key="index"><button wx:if="{{item.available}}" class="fire-button" data-id="{{item.id}}" bindtap="openNotice">固定宣导：{{item.title}}</button><text wx:else class="fire-note">{{item.title}}：{{item.reason}}</text></view>
+    </view>
+    <image wx:if="{{article.coverUrl}}" class="fire-article-cover" src="{{article.coverUrl}}" mode="widthFix" />
+    <block wx:for="{{blocks}}" wx:key="key">
+      <rich-text wx:if="{{item.type === 'html'}}" class="fire-article-body" nodes="{{item.html}}"></rich-text>
+      <view wx:elif="{{item.failed}}" class="fire-video-error"><text>视频加载失败，可刷新后重试。</text><button class="fire-button" bindtap="loadArticle">刷新视频</button></view>
+      <video wx:else id="fire-video-{{index}}" class="fire-article-video" src="{{item.src}}" controls="{{true}}" autoplay="{{false}}" object-fit="contain" data-key="{{item.key}}" bindplay="videoPlay" bindpause="videoPause" bindended="videoPause" binderror="videoError" />
+    </block>
+    <view wx:if="{{article.linkUrl}}"><text class="fire-note">此资讯附有原文链接，可复制后在微信或浏览器中阅读。</text><button class="fire-button" bindtap="copyOriginalLink">复制原文链接</button></view>
+    <button wx:if="{{article.mediaExpiresAt}}" class="fire-button" bindtap="loadArticle">刷新正文图片</button>
+  </view>
+  <view class="fire-back" bindtap="goHome">返回消防专区</view>
+</view>

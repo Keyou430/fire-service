@@ -1,0 +1,10 @@
+{
+  "root": "packageFire",
+  "name": "fire",
+  "pages": [
+    "pages/home/home",
+    "pages/newsList/newsList",
+    "pages/newsDetail/newsDetail",
+    "pages/floorMap/floorMap"
+  ]
+}

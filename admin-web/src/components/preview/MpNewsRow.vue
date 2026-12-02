@@ -1,0 +1,2 @@
+<script setup lang="ts">defineProps<{ title: string; summary: string; date: string }>()</script>
+<template><div class="fire-page"><div class="fire-heading">消防资讯</div><span class="fire-subtitle">查看已发布的消防知识与日常安全提示</span><div class="fire-news-list"><div class="fire-news-row"><div class="fire-news-copy"><div class="fire-news-title">{{ title }}</div><span v-if="summary" class="fire-news-summary">{{ summary }}</span><span class="fire-date">{{ date || '发布后显示日期' }}</span></div><span aria-hidden="true">›</span></div></div></div></template>

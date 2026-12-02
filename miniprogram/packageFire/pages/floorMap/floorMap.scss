@@ -1,0 +1,11 @@
+@import "../../styles/common.scss";
+.fire-floor-tabs { display: flex; gap: 12rpx; margin: 28rpx 0; }
+.fire-floor-tab { flex: 1; padding: 22rpx 6rpx; text-align: center; border-radius: 18rpx; font-size: 26rpx; color: #77859a; background: #eaf0f7; }
+.fire-floor-tab--active { color: #fff; background: #536f96; font-weight: 600; }
+.fire-map-panel { padding: 26rpx 22rpx; }
+.fire-map-header { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; margin-bottom: 24rpx; }
+.fire-map-image-wrap { overflow: hidden; border-radius: 14rpx; background: #f7f9fc; }
+.fire-map-image { display: block; width: 100%; }
+.fire-map-hint { display: block; padding: 18rpx; text-align: center; color: #738199; font-size: 23rpx; }
+.fire-map-meta { display: flex; flex-wrap: wrap; gap: 14rpx; margin-top: 22rpx; color: #8b94a3; font-size: 23rpx; }
+.fire-map-notice { margin-top: 24rpx; padding: 24rpx; color: #92775a; background: #fbf5ea; border-radius: 18rpx; font-size: 23rpx; line-height: 1.8; }

@@ -1,0 +1,57 @@
+import json
+import argparse
+import sqlite3
+from pathlib import Path
+from .config import Settings
+from .db import migrate
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("command", choices=["migrate", "openapi", "backup", "backup-full", "verify-backup", "restore-isolated"])
+    parser.add_argument("--output")
+    parser.add_argument("--source")
+    args = parser.parse_args()
+    settings = Settings()
+    if args.command == "migrate":
+        migrate(settings)
+    elif args.command == "openapi":
+        from .main import create_app
+        app = create_app(settings)
+        output = json.dumps(app.openapi(), ensure_ascii=False, indent=2)
+        if args.output:
+            Path(args.output).write_text(output, encoding="utf-8")
+        else:
+            print(output)
+        app.state.database.dispose()
+    elif args.command in {"backup-full", "verify-backup", "restore-isolated"}:
+        from .backup import full_backup, verify_backup, restore_isolated
+        if args.command != "backup-full" and not args.source:
+            parser.error("command requires --source")
+        if args.command != "verify-backup" and not args.output:
+            parser.error("command requires --output (new isolated directory)")
+        try:
+            if args.command == "backup-full":
+                result = full_backup(settings, args.output)
+            elif args.command == "verify-backup":
+                result = {"verified": True, "files": len(verify_backup(args.source)["files"])}
+            else:
+                result = restore_isolated(settings, args.source, args.output)
+            print(json.dumps(result, ensure_ascii=False))
+        except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
+            parser.exit(1, "备份或恢复校验失败；检查目录是否为新隔离路径、文件清单及数据库引用完整性；未覆盖原数据\n")
+    else:
+        if not args.output:
+            parser.error("backup requires --output (new database file)")
+        destination = Path(args.output)
+        if destination.exists():
+            parser.error("destination must not already exist")
+        source = settings.data_dir.resolve() / "fire.db"
+        with sqlite3.connect(source.as_uri() + "?mode=ro", uri=True) as database:
+            with sqlite3.connect(destination) as backup:
+                database.backup(backup)
+        print("数据库快照已保存；须在维护窗口按同一快照备份媒体及weather-secrets凭据目录，不代表完整恢复验收")
+
+
+if __name__ == "__main__":
+    main()

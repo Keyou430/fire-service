@@ -1,0 +1,50 @@
+<view class="fire-page">
+  <view class="fire-home-header">
+    <view class="fire-home-mark"><van-icon name="shield-o" size="28px" /></view>
+    <view><view class="fire-heading">消防安全专区</view><text class="fire-subtitle">日常消防资讯与楼层路线查询</text></view>
+  </view>
+  <view class="fire-section">
+    <view class="fire-section-heading"><text class="fire-section-title">查询已发布资讯</text></view>
+    <view class="fire-panel fire-content-lookup">
+      <text class="fire-note">输入标题或标题关键词，查找已发布的图文内容。</text>
+      <input class="fire-content-title" value="{{contentTitle}}" maxlength="80" placeholder="请输入资讯标题或关键词" aria-label="资讯标题" confirm-type="search" bindinput="updateContentTitle" bindconfirm="queryContent" />
+      <text wx:if="{{contentLookupMessage}}" class="fire-note" aria-live="polite">{{contentLookupMessage}}</text>
+      <button class="fire-button" bindtap="queryContent" disabled="{{!contentTitle}}" hover-class="fire-button--pressed">查询资讯</button>
+    </view>
+  </view>
+  <view class="fire-section">
+    <view class="fire-section-heading"><text class="fire-section-title">每日消防资讯</text><text class="fire-link" bindtap="openNewsList">全部资讯 ›</text></view>
+    <view class="fire-daily-card" bindtap="openNews" hover-class="fire-button--pressed">
+      <text class="fire-daily-label">{{news.label}}</text>
+      <view class="fire-daily-title">{{status === 'loading' ? '正在加载资讯' : news.title}}</view>
+      <text class="fire-daily-summary">{{status === 'ready' ? news.summary : message}}</text>
+      <view class="fire-daily-footer"><text class="fire-date">{{news.date ? '发布于 ' + news.date : '消防资讯'}}</text><text class="fire-link">{{news.articleId ? '阅读全文 ›' : '查看资讯 ›'}}</text></view>
+      <button wx:if="{{status === 'login'}}" class="fire-button" catchtap="login" hover-class="fire-button--pressed">登录查看</button>
+      <button wx:if="{{status === 'error'}}" class="fire-button" catchtap="loadDailyNews" hover-class="fire-button--pressed">重新加载</button>
+    </view>
+  </view>
+  <view class="fire-section">
+    <view class="fire-section-heading"><text class="fire-section-title">楼层图纸与路线</text></view>
+    <view class="fire-floor-entry" wx:for="{{floors}}" wx:key="id" data-id="{{item.id}}" bindtap="openFloor" hover-class="fire-button--pressed">
+      <view class="fire-floor-icon"><van-icon name="location-o" size="24px" /></view>
+      <view class="fire-floor-copy"><view class="fire-floor-title">{{item.name}}</view><text class="fire-note">{{item.description}}</text></view>
+      <van-icon name="arrow" size="15px" color="#8a96a8" />
+    </view>
+  </view>
+  <view class="fire-section">
+    <view class="fire-section-heading"><text class="fire-section-title">日常消防注意事项</text></view>
+    <view wx:if="{{noticesStatus === 'ready'}}">
+      <view class="fire-notice-card" wx:for="{{notices}}" wx:key="id">
+        <view class="fire-notice-title">{{item.title}}</view>
+        <rich-text nodes="{{item.content}}" />
+        <button wx:if="{{item.hasVideo}}" class="fire-button" data-id="{{item.id}}" bindtap="openNotice">查看完整宣导与视频</button>
+      </view>
+    </view>
+    <view wx:else class="fire-notice-card">
+      <text class="fire-note">{{noticesMessage}}</text>
+      <button wx:if="{{noticesStatus === 'login'}}" class="fire-button" bindtap="login">登录查看</button>
+      <button wx:if="{{noticesStatus === 'error'}}" class="fire-button" bindtap="loadNotices">重新加载</button>
+    </view>
+  </view>
+  <text class="fire-home-note">图纸用于日常熟悉，紧急疏散以现场指示标志和应急广播为准。</text>
+</view>

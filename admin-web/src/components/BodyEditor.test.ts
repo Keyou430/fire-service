@@ -1,0 +1,101 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createApp, h, nextTick, reactive } from 'vue'
+const messageBoxes = vi.hoisted(() => ({ confirm: vi.fn(), prompt: vi.fn() }))
+const mediaApi = vi.hoisted(() => vi.fn())
+vi.mock('../api', () => ({ api: mediaApi }))
+vi.mock('element-plus', async importOriginal => { const actual = await importOriginal<typeof import('element-plus')>(); return { ...actual, ElMessageBox: messageBoxes } })
+import BodyEditor from './BodyEditor.vue'
+type EditorApi = { insertCase(): Promise<void>; getContent(): string; isUploading(): boolean }
+let app: ReturnType<typeof createApp>, host: HTMLDivElement, previews: string[], errors: string[]
+let editorState: { modelValue: string; resetKey: number; disabled: boolean }
+async function mount(initial = '<p></p>') {
+  previews = []; errors = []; editorState = reactive({ modelValue: initial, resetKey: 0, disabled: false })
+  host = document.createElement('div'); document.body.append(host)
+  let instance!: EditorApi
+  app = createApp({ render: () => h(BodyEditor, { ...editorState, ref: (value: unknown) => { instance = value as EditorApi }, onPreview: (value: string) => previews.push(value), onError: (value: string) => errors.push(value) }) })
+  app.mount(host); await nextTick(); return instance
+}
+function linkButton() { const button = [...host.querySelectorAll('button')].find(value => value.textContent?.trim() === '链接'); if (!button) throw new Error('Link button missing'); return button }
+async function clickLink() { linkButton().click(); await nextTick() }
+beforeEach(() => { mediaApi.mockReset(); messageBoxes.confirm.mockReset().mockResolvedValue('confirm'); messageBoxes.prompt.mockReset(); vi.useFakeTimers(); Range.prototype.getBoundingClientRect = () => new DOMRect(); Range.prototype.getClientRects = () => [] as unknown as DOMRectList; HTMLElement.prototype.scrollIntoView = vi.fn(); vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }) })
+afterEach(() => { app?.unmount(); host?.remove(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+describe('localized editor preview scheduling', () => {
+  it('publishes initial content immediately and document edits after the trailing delay', async () => { const editor = await mount(); expect(previews[0]).toBe('<p></p>'); const count = previews.length; await editor.insertCase(); expect(editor.getContent()).toContain('事故经过'); expect(previews).toHaveLength(count); await vi.advanceTimersByTimeAsync(249); expect(previews).toHaveLength(count); await vi.advanceTimersByTimeAsync(1); expect(previews.at(-1)).toContain('事故经过') })
+  it('flushes continuous editing at the maximum wait and removes pending work on unmount', async () => { const editor = await mount(); const initial = previews.length; for (let i = 0; i < 5; i++) { await editor.insertCase(); await vi.advanceTimersByTimeAsync(200) } expect(previews.length).toBeGreaterThan(initial); await editor.insertCase(); const count = previews.length; app.unmount(); await vi.advanceTimersByTimeAsync(1200); expect(previews).toHaveLength(count) })
+  it('uses the longer trailing delay for a large document', async () => { const editor = await mount('<p>' + '长'.repeat(50_001) + '</p>'); const initial = previews.length; await editor.insertCase(); await vi.advanceTimersByTimeAsync(599); expect(previews).toHaveLength(initial); await vi.advanceTimersByTimeAsync(1); expect(previews.length).toBeGreaterThan(initial) })
+
+})
+
+describe('link editing dialog', () => {
+  it('uses the application prompt and prevents a second dialog while it is open', async () => {
+    const nativePrompt = vi.spyOn(window, 'prompt')
+    let cancel!: (reason: string) => void
+    messageBoxes.prompt.mockReturnValue(new Promise((_, reject) => { cancel = reject }))
+    await mount('<p>测试文字</p>'); await clickLink(); linkButton().click()
+    expect(nativePrompt).not.toHaveBeenCalled(); expect(messageBoxes.prompt).toHaveBeenCalledTimes(1); expect(linkButton().disabled).toBe(true)
+    cancel('cancel'); await nextTick(); await nextTick()
+    expect(linkButton().disabled).toBe(false); expect(errors).toEqual([])
+  })
+  it('updates the existing link while preserving its text', async () => {
+    messageBoxes.prompt.mockResolvedValue({ value: ' https://new.example.test/read ', action: 'confirm' })
+    const editor = await mount('<p><a href="https://old.example.test/read">阅读资料</a></p>'); await clickLink()
+    expect(messageBoxes.prompt.mock.calls[0]?.[2].inputValue).toBe('https://old.example.test/read')
+    expect(editor.getContent()).toContain('href="https://new.example.test/read"'); expect(editor.getContent()).toContain('阅读资料'); expect(errors).toEqual([])
+  })
+  it('removes a link for an empty address without removing its text', async () => {
+    messageBoxes.prompt.mockResolvedValue({ value: '  ', action: 'confirm' })
+    const editor = await mount('<p><a href="https://old.example.test/read">阅读资料</a></p>'); await clickLink()
+    expect(editor.getContent()).toBe('<p>阅读资料</p>'); expect(errors).toEqual([])
+  })
+  it('keeps the original link when cancelled', async () => {
+    messageBoxes.prompt.mockRejectedValue('cancel')
+    const editor = await mount('<p><a href="https://old.example.test/read">阅读资料</a></p>'), original = editor.getContent(); await clickLink()
+    expect(editor.getContent()).toBe(original); expect(errors).toEqual([])
+  })
+  it('does not apply a delayed confirmation to another article', async () => {
+    let confirm!: (value: { value: string; action: string }) => void
+    messageBoxes.prompt.mockReturnValue(new Promise(resolve => { confirm = resolve }))
+    const editor = await mount('<p>第一篇</p>'); await clickLink()
+    editorState.modelValue = '<p>另一篇文章</p>'; editorState.resetKey++; await nextTick()
+    confirm({ value: 'https://example.test/read', action: 'confirm' }); await nextTick(); await nextTick()
+    expect(editor.getContent()).toBe('<p>另一篇文章</p>'); expect(errors).toEqual([])
+  })
+  it('does not modify content when it becomes read-only while the dialog is open', async () => {
+    let confirm!: (value: { value: string; action: string }) => void
+    messageBoxes.prompt.mockReturnValue(new Promise(resolve => { confirm = resolve }))
+    const editor = await mount('<p><a href="https://old.example.test/read">阅读资料</a></p>'), original = editor.getContent(); await clickLink()
+    editorState.disabled = true; await nextTick()
+    confirm({ value: 'https://new.example.test/read', action: 'confirm' }); await nextTick(); await nextTick()
+    expect(editor.getContent()).toBe(original); expect(errors).toEqual([])
+  })
+})
+
+describe('article video uploads', () => {
+  async function selectVideo(file: File) { const input = host.querySelector<HTMLInputElement>('[aria-label="上传正文视频"]')!; Object.defineProperty(input, 'files', { configurable: true, value: [file] }); input.dispatchEvent(new Event('change', { bubbles: true })); await nextTick(); await nextTick() }
+  const uploaded = { id: 'a'.repeat(32), previewUrl: '/api/fire/admin/v1/article-media/' + 'a'.repeat(32), width: 320, height: 180 }
+  it('uploads MP4 through the new endpoint and inserts a controlled video node', async () => {
+    mediaApi.mockResolvedValue(uploaded)
+    const editor = await mount('<p>正文</p>'); await selectVideo(new File(['test bytes'], 'sample.mp4', { type: 'video/mp4' }))
+    expect(mediaApi.mock.calls[0]?.[0]).toBe('/article-videos'); expect(mediaApi.mock.calls[0]?.[1].body).toBeInstanceOf(FormData)
+    expect(editor.getContent()).toContain('<video'); expect(editor.getContent()).toContain(uploaded.previewUrl); expect(editor.getContent()).toContain('controls'); expect(editor.isUploading()).toBe(false)
+  })
+  it('rejects non-MP4 and oversized files before making a request', async () => {
+    await mount(); await selectVideo(new File(['test'], 'sample.avi'))
+    const large = new File(['test'], 'large.mp4'); Object.defineProperty(large, 'size', { value: 51 * 1024 * 1024 }); await selectVideo(large)
+    expect(mediaApi).not.toHaveBeenCalled(); expect(errors).toHaveLength(2)
+  })
+  it('keeps a pending upload out of a different article', async () => {
+    let finish!: (value: typeof uploaded) => void
+    mediaApi.mockReturnValue(new Promise(resolve => { finish = resolve }))
+    const editor = await mount('<p>第一篇</p>'); await selectVideo(new File(['test'], 'sample.mp4'))
+    expect(editor.isUploading()).toBe(true)
+    editorState.modelValue = '<p>另一篇</p>'; editorState.resetKey++; await nextTick()
+    finish(uploaded); await nextTick(); await nextTick()
+    expect(editor.getContent()).toBe('<p>另一篇</p>'); expect(editor.isUploading()).toBe(false)
+  })
+  it('preserves saved video nodes when opening existing content', async () => {
+    const editor = await mount('<p>视频</p><video src="/api/fire/media/' + uploaded.id + '" controls></video>')
+    expect(editor.getContent()).toContain('<video'); expect(editor.getContent()).toContain('/api/fire/media/' + uploaded.id)
+  })
+})

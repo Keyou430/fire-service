@@ -1,0 +1,12 @@
+fastapi
+pydantic>=2,<3
+sqlalchemy>=2,<3
+alembic
+httpx
+Pillow
+av==19.0.2
+nh3
+uvicorn
+python-multipart
+pytest
+PyJWT[crypto]>=2,<3

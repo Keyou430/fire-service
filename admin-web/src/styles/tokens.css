@@ -1,0 +1,62 @@
+:root {
+  /* 基底：暖白 / 浅灰 */
+  --fs-bg:              #F7F5F2;  /* 页面底 */
+  --fs-surface:         #FFFFFF;  /* 卡片、面板 */
+  --fs-surface-sunken:  #F1EEEA;  /* 工具栏、表头、预览画布外圈 */
+  --fs-surface-hover:   #FAF8F5;  /* 列表行 hover */
+  --fs-border:          #E4DFD8;  /* 常规边框 */
+  --fs-border-strong:   #CFC8BE;  /* 输入框、分隔条 */
+  --fs-divider:         #EDE9E3;  /* 行内分割线 */
+
+  /* 文字：深炭灰 */
+  --fs-text-1: #2B2A28;   /* 标题、正文，白底对比度约 14:1 */
+  --fs-text-2: #57524C;   /* 次要说明、表单标签，约 7.7:1 */
+  --fs-text-3: #736D65;   /* 时间戳、辅助说明，暖白底约 4.7:1 */
+  --fs-text-disabled: #A9A39B;
+
+  /* 主色：低饱和砖红，只用于主操作、风险、关键状态。白字对比度约 6.3:1 */
+  --fs-primary:        #A63D2F;
+  --fs-primary-hover:  #8F3226;
+  --fs-primary-active: #7A2A20;
+  --fs-primary-soft:   #F6ECEA;   /* 选中行、风险浅底 */
+  --fs-primary-border: #E4C5C1;
+
+  /* 状态色：文字色 / 浅底 / 边框 */
+  --fs-warning: #9A5714;  --fs-warning-soft: #FBF1E4;  --fs-warning-border: #EFD3AE;
+  --fs-success: #3E7A53;  --fs-success-soft: #EAF3EC;  --fs-success-border: #C5DFCC;
+  --fs-neutral: #5C6670;  --fs-neutral-soft: #EEF0F2;  --fs-neutral-border: #D7DCE1;
+  --fs-danger:  var(--fs-primary);
+  --fs-danger-soft: var(--fs-primary-soft);
+  --fs-danger-border: var(--fs-primary-border);
+
+  --fs-focus-ring: 0 0 0 3px rgba(166, 61, 47, .32);
+  --fs-preview-canvas: #EDEAE5;
+}
+:root {
+  --fs-type-display-size: 24px; --fs-type-display-line: 32px; --fs-type-display-weight: 600;
+  --fs-type-h1-size: 20px; --fs-type-h1-line: 28px; --fs-type-h1-weight: 600;
+  --fs-type-h2-size: 16px; --fs-type-h2-line: 24px; --fs-type-h2-weight: 600;
+  --fs-type-h3-size: 14px; --fs-type-h3-line: 22px; --fs-type-h3-weight: 600;
+  --fs-type-body-size: 14px; --fs-type-body-line: 22px; --fs-type-body-weight: 400;
+  --fs-type-reading-size: 15px; --fs-type-reading-line: 27px; --fs-type-reading-weight: 400;
+  --fs-type-caption-size: 12px; --fs-type-caption-line: 18px; --fs-type-caption-weight: 400;
+  --fs-type-label-size: 12px; --fs-type-label-line: 16px; --fs-type-label-weight: 500;
+  --fs-type-stat-size: 20px; --fs-type-stat-line: 28px; --fs-type-stat-weight: 600;
+  --fs-radius-xs: 4px;
+  --fs-radius-sm: 6px;
+  --fs-radius-md: 8px;
+  --fs-radius-lg: 12px;
+  --fs-radius-phone: 28px;
+  --fs-space-1: 4px;
+  --fs-space-2: 8px;
+  --fs-space-3: 12px;
+  --fs-space-4: 16px;
+  --fs-space-5: 20px;
+  --fs-space-6: 24px;
+  --fs-space-8: 32px;
+  --fs-space-10: 40px;
+  --fs-space-12: 48px;
+  --fs-shadow-1: 0 1px 2px rgba(43,42,40,.06);
+  --fs-shadow-2: 0 4px 12px rgba(43,42,40,.08);
+  --fs-shadow-3: 0 12px 32px rgba(43,42,40,.12);
+}

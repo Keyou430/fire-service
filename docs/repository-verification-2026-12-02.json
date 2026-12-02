@@ -1,0 +1,60 @@
+{
+  "date": "2026-12-02",
+  "timezone": "Asia/Shanghai",
+  "scope": "isolated verification of extracted repository; not deployment or production integration",
+  "backend": {
+    "passed": 295,
+    "failed": 0,
+    "skipped": 0,
+    "command": "python -m pytest --maxfail=1 --tb=short --basetemp <new-workspace-directory>",
+    "environment": "existing local Python virtual environment; executed in extracted backend; no target-server installation claim",
+    "initialEnvironmentIssue": "default Windows pytest temp directory denied access; final run used a new ignored workspace temp directory"
+  },
+  "admin": {
+    "testFiles": 14,
+    "passed": 123,
+    "failed": 0,
+    "typecheck": "passed via pnpm build",
+    "build": "passed",
+    "install": "pnpm install --offline --frozen-lockfile; lockfile unchanged",
+    "warnings": [
+      "existing linkify initialization warning",
+      "ContentView chunk exceeds 500 kB; not modified for this extraction"
+    ]
+  },
+  "miniprogram": {
+    "passed": 86,
+    "failed": 0,
+    "skipped": 1,
+    "skippedReason": "WXML_COMPILER not provided; no native WXML compilation claimed",
+    "hostCoverage": "extracted fire-only fragments, not full original application"
+  },
+  "contracts": {
+    "openapiMatchesCurrentBackend": true,
+    "documentedHttpOperationsChecked": 53,
+    "markdownLinksChecked": 53
+  },
+  "security": {
+    "knownLocalWeatherCredentialMatch": false,
+    "realAccountOrInternalHostPatternMatch": false,
+    "credentialPatternsMatch": false,
+    "runtimeDataExcluded": true,
+    "originalSourceFilesChanged": false,
+    "originalGitStatusChanged": false,
+    "originalHeadChanged": false,
+    "originalRemotesChanged": false,
+    "forcePushUsed": false
+  },
+  "sideEffects": {
+    "productionDeployment": false,
+    "servicesStarted": false,
+    "externalMessagesSent": 0,
+    "weatherCollectionTriggered": false
+  },
+  "limits": [
+    "Real Shuguan SSO and permission mapping not connected",
+    "Trusted production mini-program session and phone acceptance not completed",
+    "Real member-directory/delivery and administrator notification adapters not connected",
+    "Private content database and weather credentials are not distributed"
+  ]
+}

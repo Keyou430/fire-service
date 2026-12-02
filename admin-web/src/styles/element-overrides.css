@@ -1,0 +1,53 @@
+:root {
+  --el-color-primary: var(--fs-primary);
+  --el-color-primary-dark-2: #853126;
+  --el-color-primary-light-3: #C1776D;
+  --el-color-primary-light-5: #D39E97;
+  --el-color-primary-light-7: #E4C5C1;
+  --el-color-primary-light-8: #EDD8D5;
+  --el-color-primary-light-9: #F6ECEA;
+  --el-color-success: var(--fs-success);
+  --el-color-warning: var(--fs-warning);
+  --el-color-danger:  var(--fs-danger);
+  --el-color-error:   var(--fs-danger);
+  --el-color-info:    var(--fs-neutral);
+  --el-text-color-primary:   var(--fs-text-1);
+  --el-text-color-regular:   var(--fs-text-2);
+  --el-text-color-secondary: var(--fs-text-3);
+  --el-text-color-placeholder: var(--fs-text-3);
+  --el-border-color:         var(--fs-border-strong);
+  --el-border-color-light:   var(--fs-border);
+  --el-border-color-lighter: var(--fs-divider);
+  --el-bg-color-page:  var(--fs-bg);
+  --el-fill-color-light: var(--fs-surface-sunken);
+  --el-fill-color-blank: var(--fs-surface);
+  --el-border-radius-base: var(--fs-radius-sm);
+  --el-font-size-base: var(--fs-type-body-size);
+}
+:root {
+  --el-color-success-light-3: #78a287;
+  --el-color-success-light-5: #9fbda9;
+  --el-color-success-light-7: #c5d7cb;
+  --el-color-success-light-8: #d8e4dd;
+  --el-color-success-light-9: #ecf2ee;
+  --el-color-success-dark-2: #326242;
+  --el-color-warning-light-3: #b8895b;
+  --el-color-warning-light-5: #cdab8a;
+  --el-color-warning-light-7: #e1cdb9;
+  --el-color-warning-light-8: #ebddd0;
+  --el-color-warning-light-9: #f5eee8;
+  --el-color-warning-dark-2: #7b4610;
+  --el-color-danger-light-3: #c1776d;
+  --el-color-danger-light-5: #d39e97;
+  --el-color-danger-light-7: #e4c5c1;
+  --el-color-danger-light-8: #edd8d5;
+  --el-color-danger-light-9: #f6ecea;
+  --el-color-danger-dark-2: #853126;
+  --el-color-info-light-3: #8d949b;
+  --el-color-info-light-5: #aeb3b8;
+  --el-color-info-light-7: #ced1d4;
+  --el-color-info-light-8: #dee0e2;
+  --el-color-info-light-9: #eff0f1;
+  --el-color-info-dark-2: #4a525a;
+}
+.el-button--primary { --el-button-hover-bg-color: var(--fs-primary-hover); --el-button-hover-border-color: var(--fs-primary-hover); --el-button-active-bg-color: var(--fs-primary-active); --el-button-active-border-color: var(--fs-primary-active); }

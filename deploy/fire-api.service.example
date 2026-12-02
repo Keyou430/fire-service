@@ -1,0 +1,19 @@
+[Unit]
+Description=BDC Fire API (example, confirm target environment first)
+After=network.target
+
+[Service]
+Type=simple
+User=bdc-fire
+Group=bdc-fire
+WorkingDirectory=/opt/bdc-fire/current/backend
+EnvironmentFile=/etc/bdc-fire/environment
+ExecStart=/opt/bdc-fire/venv/bin/python -m uvicorn app.main:app --no-access-log --host 127.0.0.1 --port {CONFIRMED_PORT}
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/bdc-fire
+
+[Install]
+WantedBy=multi-user.target

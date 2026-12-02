@@ -1,0 +1,35 @@
+# Dependencies and generated builds
+.venv/
+venv/
+node_modules/
+dist/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+
+# Private runtime data, credentials and local evidence
+var/
+.test-runs/
+.ecc/
+manual-session/
+weather-secrets/
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.pem
+*.key
+*.p12
+*.pfx
+*.log
+*.tap
+coverage/
+playwright-report/
+test-results/
+.DS_Store
+Thumbs.db

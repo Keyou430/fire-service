@@ -1,0 +1,1 @@
+export const caseTemplate = '<h2>一、事故经过</h2><p>按时间顺序写清起火点、蔓延过程和处置结果。</p><ol><li><p></p></li></ol><h2>二、隐患剖析</h2><p>列出直接原因和可以避免的管理漏洞。</p><ul><li><p></p></li></ul><h2>三、警示总结</h2><blockquote><p>写一句给员工的警示。</p></blockquote><p></p>'

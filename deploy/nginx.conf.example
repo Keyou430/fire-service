@@ -1,0 +1,35 @@
+# 示例，域名、证书、端口与目录待服务器负责人确认。禁止原样启用。
+# 原有白大菜/文书Nginx配置不覆盖。
+server {
+    listen 443 ssl;
+    server_name CONFIRMED_FIRE_DOMAIN;
+    ssl_certificate CONFIRMED_CERTIFICATE;
+    ssl_certificate_key CONFIRMED_PRIVATE_KEY;
+    client_max_body_size 11m;
+    location /admin/ {
+        alias /opt/bdc-fire/current/admin-web/dist/;
+        index index.html;
+        add_header Referrer-Policy no-referrer;
+    }
+    location = /api/fire/admin/v1/article-videos {
+        client_max_body_size 51m;
+        proxy_pass http://127.0.0.1:CONFIRMED_PORT;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        access_log off;
+    }
+    location /api/fire/ {
+        proxy_pass http://127.0.0.1:CONFIRMED_PORT;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        # 资源许可和凭据不写普通访问日志。
+        access_log off;
+    }
+    location /auth/ {
+        proxy_pass http://127.0.0.1:CONFIRMED_PORT;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        access_log off;
+    }
+    # 不公开数据/媒体目录；文件必须经过应用授权入口。
+}

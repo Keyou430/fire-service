@@ -1,0 +1,25 @@
+<view class="fire-page">
+  <view class="fire-heading">楼层图纸与路线</view>
+  <text class="fire-subtitle">选择场所，查看已核对的消防设施与逃生路线</text>
+  <view class="fire-floor-tabs">
+    <view class="fire-floor-tab {{floorId === item.id ? 'fire-floor-tab--active' : ''}}" wx:for="{{floors}}" wx:key="id" data-id="{{item.id}}" bindtap="selectFloor">{{item.name}}</view>
+  </view>
+  <view class="fire-panel fire-state" wx:if="{{status !== 'ready'}}">
+    <van-icon name="photo-o" size="44px" color="#b0bbca" />
+    <text class="fire-state-title">{{status === 'loading' ? '正在加载图纸' : status === 'login' ? '登录后查看图纸' : status === 'empty' || status === 'pending' ? '图纸准备中' : '图纸暂不可用'}}</text>
+    <text class="fire-state-message">{{message}}</text>
+    <button wx:if="{{status === 'login'}}" class="fire-button" bindtap="login" hover-class="fire-button--pressed">登录查看</button>
+    <button wx:if="{{status === 'error'}}" class="fire-button" bindtap="loadMap" hover-class="fire-button--pressed">重新加载</button>
+  </view>
+  <view class="fire-map-panel fire-panel" wx:else>
+    <view class="fire-map-header"><text class="fire-section-title">{{floorName}}</text><text class="fire-date">版本 {{map.version}}</text></view>
+    <view class="fire-map-image-wrap" wx:if="{{!imageFailed}}" bindtap="previewMap">
+      <image class="fire-map-image" src="{{map.imageUrl}}" mode="widthFix" data-url="{{map.imageUrl}}" binderror="handleImageError" />
+      <text class="fire-map-hint">点击图纸放大查看</text>
+    </view>
+    <view class="fire-state" wx:else><text class="fire-state-title">图纸暂时无法加载</text><text class="fire-state-message">请刷新图纸后重试</text><button class="fire-button" bindtap="loadMap">刷新图纸</button></view>
+    <view class="fire-map-meta"><text wx:if="{{verifiedDate}}">核对日期：{{verifiedDate}}</text><text wx:if="{{map.verifiedBy}}">核对人：{{map.verifiedBy}}</text></view>
+  </view>
+  <view class="fire-map-notice">本图用于日常熟悉，紧急疏散以现场指示标志和应急广播为准。</view>
+  <view class="fire-back" bindtap="goHome">返回消防专区</view>
+</view>

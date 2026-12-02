@@ -1,0 +1,26 @@
+import DOMPurify from 'dompurify'
+const tags = ['p', 'br', 'h2', 'h3', 'strong', 'b', 'em', 'i', 'ul', 'ol', 'li', 'blockquote', 'a', 'img', 'video']
+const media = /^\/api\/fire\/(?:admin\/v1\/article-media|media)\/[a-f0-9]{32}$/
+// Gray uploads use a different, verified media host; keep this opt-in.
+const grayMedia = /^https:\/\/upstream\.example\.invalid\/com\/fire\/img\/[a-zA-Z0-9_-]+\.(?:png|jpe?g)(?:\?[^#\\\s]*)?$/i
+export function sanitizePreview(html: string, grayPublication = false): DocumentFragment {
+  const fragment = DOMPurify.sanitize(html, { ALLOWED_TAGS: tags, ALLOWED_ATTR: ['href', 'title', 'src', 'alt'], ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false, FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'svg', 'math', 'template'], FORBID_CONTENTS: ['script', 'style', 'iframe', 'object', 'embed', 'svg', 'math', 'template'], RETURN_DOM_FRAGMENT: true })
+  for (const element of fragment.querySelectorAll('*')) {
+    const allowed = element.tagName === 'A' ? ['href', 'title'] : element.tagName === 'IMG' ? ['src', 'alt', 'title'] : element.tagName === 'VIDEO' ? ['src'] : []
+    for (const attr of [...element.attributes]) if (!allowed.includes(attr.name)) element.removeAttribute(attr.name)
+    if (element.tagName === 'A') {
+      const href = element.getAttribute('href') || ''
+      try { if (new URL(href).protocol !== 'https:') element.removeAttribute('href') } catch { element.removeAttribute('href') }
+      element.setAttribute('rel', 'noopener noreferrer')
+    }
+    if (element.tagName === 'VIDEO') {
+      if (!media.test(element.getAttribute('src') || '')) { element.remove(); continue }
+      element.setAttribute('controls', ''); element.setAttribute('preload', 'metadata'); element.setAttribute('playsinline', '')
+    }
+    if (element.tagName === 'IMG') {
+      const src = element.getAttribute('src') || ''
+      if (!media.test(src) && !(grayPublication && grayMedia.test(src))) element.remove()
+    }
+  }
+  return fragment
+}

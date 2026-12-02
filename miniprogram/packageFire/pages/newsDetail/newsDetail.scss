@@ -1,0 +1,14 @@
+@import "../../styles/common.scss";
+.fire-article { padding: 34rpx 30rpx; }
+.fire-article-title { color: #273448; font-size: 40rpx; font-weight: 700; line-height: 1.55; word-break: break-all; }
+.fire-article-meta { display: flex; flex-wrap: wrap; gap: 18rpx; margin: 22rpx 0 32rpx; color: #8b94a3; font-size: 23rpx; }
+.fire-article-cover { display: block; width: 100%; margin-bottom: 28rpx; border-radius: 16rpx; }
+.fire-article-body { color: #465166; font-size: 29rpx; line-height: 1.9; word-break: break-all; overflow: hidden; }
+
+.fire-article-video { display: block; width: 100%; height: 380rpx; margin: 20rpx 0; border-radius: 12rpx; background: #111; }
+.fire-video-error { padding: 24rpx; margin: 20rpx 0; background: #f5f7fb; color: #68778b; }
+
+.fire-linkage { margin: 20rpx 0 28rpx; padding: 24rpx; background: #f5f7fb; border-radius: 12rpx; font-size: 25rpx; line-height: 1.8; }
+.fire-linkage text { display: block; }
+.fire-linkage-heading { font-weight: 600; color: #273448; }
+.fire-linkage-warning { color: #965100; }

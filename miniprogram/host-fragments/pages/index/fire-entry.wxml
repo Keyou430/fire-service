@@ -1,0 +1,13 @@
+      <view class="home-command fire-entry" bindtap="openFireHome" hover-class="fire-entry--pressed" hover-stay-time="80">
+        <view class="home-command__halo"></view>
+        <view class="fire-entry__header">
+          <view class="fire-entry__brand"><van-icon name="shield-o" size="17px" /><text>消防专区</text></view>
+          <text class="fire-entry__label">{{fireCard.label}}</text>
+        </view>
+        <view class="fire-entry__title">{{fireCard.title}}</view>
+        <view class="fire-entry__summary" wx:if="{{fireCard.summary}}">{{fireCard.summary}}</view>
+        <view class="fire-entry__footer">
+          <text class="fire-entry__date">{{fireCard.date ? '发布于 ' + fireCard.date : '消防资讯 · 楼层图纸'}}</text>
+          <view class="fire-entry__action"><text>进入专区</text><van-icon name="arrow" size="12px" /></view>
+        </view>
+      </view>

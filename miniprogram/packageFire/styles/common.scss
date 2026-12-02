@@ -1,0 +1,18 @@
+page { background: #f5f7fb; color: #273448; }
+.fire-page { padding: 30rpx 28rpx; padding-bottom: calc(48rpx + env(safe-area-inset-bottom)); }
+.fire-heading { margin: 0; font-size: 42rpx; font-weight: 700; line-height: 1.35; }
+.fire-subtitle { display: block; margin-top: 12rpx; color: #7c8798; font-size: 25rpx; line-height: 1.6; }
+.fire-section { margin-top: 38rpx; }
+.fire-section-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20rpx; }
+.fire-section-title { font-size: 30rpx; font-weight: 700; }
+.fire-link { color: #4974ad; font-size: 24rpx; }
+.fire-panel { background: #fff; border: 1rpx solid #e8edf4; border-radius: 26rpx; padding: 30rpx; }
+.fire-state { padding: 64rpx 30rpx; text-align: center; }
+.fire-state-title { display: block; margin-top: 20rpx; font-size: 30rpx; font-weight: 600; }
+.fire-state-message { display: block; margin-top: 16rpx; color: #7c8798; font-size: 25rpx; line-height: 1.7; }
+.fire-button { margin-top: 28rpx; padding: 0 32rpx; display: inline-block; color: #fff; background: #536f96; font-size: 26rpx; line-height: 76rpx; border-radius: 18rpx; }
+.fire-button::after { border: 0; }
+.fire-button--pressed { opacity: 0.8; }
+.fire-back { padding: 36rpx 0 8rpx; text-align: center; color: #738199; font-size: 25rpx; }
+.fire-date { color: #8b94a3; font-size: 23rpx; }
+.fire-note { color: #8b94a3; font-size: 23rpx; line-height: 1.7; }
