@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ElAlert, ElButton, ElSkeleton, ElTabs, ElTabPane } from 'element-plus'
+import { ElAlert, ElButton, ElSkeleton } from 'element-plus'
 import { ref, onMounted, defineAsyncComponent } from 'vue'
 import StatusTag from './components/common/StatusTag.vue'
+import TopNavigation from './components/layout/TopNavigation.vue'
 import ManualYiyiStatus from './components/ManualYiyiStatus.vue'
 import { api, setCsrf, type Session, type Integrations } from './api'
 const ContentView = defineAsyncComponent(() => import('./views/ContentView.vue'))
@@ -19,7 +20,7 @@ onMounted(load)
 </script>
 <template>
   <div class="admin-shell" :class="{ 'content-shell': !!session && page === 'content' }">
-    <header class="topbar"><a href="/admin/" class="brand"><span class="brand-icon">消</span><span>消防安全管理<small>白大菜 · 独立管理后台</small></span></a><el-tabs v-if="session" v-model="page" :before-leave="beforePageLeave" class="global-navigation" aria-label="管理菜单"><el-tab-pane v-for="item in navigation.filter(visible)" :key="item.key" :label="item.label" :name="item.key" /></el-tabs><div v-if="session" class="identity">{{ session.subjectId }}<span>数管身份 · {{ session.organization }}</span></div></header>
+    <header class="topbar"><a href="/admin/" class="brand"><span class="brand-icon">消</span><span>消防安全管理<small>白大菜 · 独立管理后台</small></span></a><TopNavigation v-if="session" v-model="page" :items="navigation.filter(visible)" :before-leave="beforePageLeave" :storage-key="'fire-admin:tabs:v1:' + encodeURIComponent(session.organization) + ':' + encodeURIComponent(session.subjectId)" /><div v-if="session" class="identity">{{ session.subjectId }}<span>数管身份 · {{ session.organization }}</span></div></header>
     <main v-if="loading" class="login-panel" aria-live="polite"><p>正在核验数管身份与权限…</p><el-skeleton :rows="3" animated /></main>
     <main v-else-if="!session" class="login-panel"><span class="eyebrow">统一身份入口</span><h1>从数管进入消防后台</h1><p>编辑资讯、管理楼层图纸，管理发布状态并处理天气预警。</p><el-alert :title="error || '请使用数管授予的身份与权限'" type="warning" :closable="false" /><p class="muted">数管单点登录资料尚未接入时，不提供本地管理员账号或演示登录。</p><div class="actions"><a class="primary-link" href="/auth/shuguan/start">通过数管授权进入</a><el-button @click="load">重新核验</el-button></div></main>
     <div v-else class="workspace top-navigation"><main class="main-content" :class="{ 'workspace-page': page === 'content' || page === 'floor' || page === 'weather' }">
@@ -35,13 +36,9 @@ onMounted(load)
 
 <style scoped>
 .topbar{gap:24px}
-.global-navigation{flex:1;min-width:0;--el-tabs-header-height:64px}
-.global-navigation :deep(.el-tabs__header){margin:0}
-.global-navigation :deep(.el-tabs__nav-wrap::after){height:0}
-.global-navigation :deep(.el-tabs__content){display:none}
 .top-navigation{display:block;min-height:0;flex:1}
 .top-navigation>.main-content{height:100%;padding:16px}
 @media(max-width:900px){.identity{display:none}}
-@media(max-width:700px){.topbar{height:auto;flex-wrap:wrap;gap:0;padding:10px 16px 0}.brand{width:100%;margin-bottom:4px}.global-navigation{flex-basis:100%;--el-tabs-header-height:40px}.top-navigation>.main-content{padding:10px}}
-@media(min-width:701px) and (max-height:650px){.top-navigation>.main-content{padding:8px}.global-navigation{--el-tabs-header-height:52px}}
+@media(max-width:700px){.topbar{height:auto;flex-wrap:wrap;gap:0;padding:10px 16px 0}.brand{width:100%;margin-bottom:4px}.top-navigation-control{flex-basis:100%}.top-navigation>.main-content{padding:10px}}
+@media(min-width:701px) and (max-height:650px){.top-navigation>.main-content{padding:8px}}
 </style>

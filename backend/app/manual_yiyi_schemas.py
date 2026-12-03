@@ -8,6 +8,8 @@ from .schemas import Contract
 class YiyiCapabilities(Contract):
     available: bool
     reason: str
+    recipientPolicy: Literal['configured', 'scoped'] = 'configured'
+    immediateOnly: bool = True
 
 
 class YiyiMember(Contract):
@@ -34,7 +36,7 @@ class YiyiAudience(Contract):
 class YiyiPreviewInput(Contract):
     publishedRevision: int = Field(ge=1)
     publicationVersion: int = Field(ge=1)
-    scope: Literal['selected', 'all']
+    scope: Literal['selected', 'all', 'configured']
     memberIds: list[str] = Field(default_factory=list, max_length=500)
     scheduledAt: datetime | None = None
 
@@ -47,6 +49,8 @@ class YiyiPreviewInput(Contract):
 
     @model_validator(mode='after')
     def valid_selection(self):
+        if self.scope == 'configured' and (self.memberIds or self.scheduledAt is not None):
+            raise ValueError('最新接口仅允许后端配置接收人并立即发送，不接受名单或预约时间')
         if self.scope == 'all' and self.memberIds or self.scope == 'selected' and not self.memberIds:
             raise ValueError('全员不提交自定义名单；指定成员不能为空')
         if len(set(self.memberIds)) != len(self.memberIds) or any(not x.strip() or len(x) > 128 for x in self.memberIds):
@@ -60,12 +64,16 @@ class YiyiPreviewView(Contract):
     title: str
     publishedRevision: int
     publicationVersion: int
-    scope: Literal['selected', 'all']
+    scope: Literal['selected', 'all', 'configured']
     scopeLabel: str
-    totalCount: int
-    eligibleCount: int
-    unboundCount: int
+    totalCount: int | None
+    eligibleCount: int | None
+    unboundCount: int | None
     expiresAt: str
+    textCodePoints: int | None = None
+    notificationText: str | None = None
+    attachmentType: Literal["image", "video"] | None = None
+    messageCount: int | None = None
     scheduledAt: str | None = None
 
 
@@ -89,9 +97,9 @@ class YiyiTaskView(Contract):
     publicationVersion: int
     title: str
     scopeLabel: str
-    totalCount: int
-    eligibleCount: int
-    unboundCount: int
+    totalCount: int | None
+    eligibleCount: int | None
+    unboundCount: int | None
     status: Literal['scheduled', 'cancelled', 'submitting', 'accepted', 'partial', 'failed', 'unknown', 'blocked']
     scheduledAt: str | None = None
     startedAt: str | None = None
@@ -100,6 +108,12 @@ class YiyiTaskView(Contract):
     unknownCount: int
     reason: str
     createdAt: str
+    providerTaskId: str | None = None
+    notifyAccounts: list[str] | None = None
+    notifyOk: list[str] | None = None
+    notifyFail: list[str] | None = None
+    deliveryMayBePartial: bool = False
+    upstreamQueryAvailable: bool = False
 
 
 class YiyiTaskPage(Contract):

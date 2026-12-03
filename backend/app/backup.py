@@ -8,8 +8,8 @@ import sqlite3
 from pathlib import Path
 from .time import now
 
-SCHEMA = "0008_weather_content"
-SUPPORTED_SCHEMAS = {"0007_yiyi_schedule", SCHEMA}
+SCHEMA = "0009_yiyi_publications"
+SUPPORTED_SCHEMAS = {"0007_yiyi_schedule", "0008_weather_content", SCHEMA}
 ALLOWED = re.compile(r"(?:fire\.db|media/[a-f0-9]{48}\.(?:png|mp4)|weather-secrets/[a-f0-9]{32}\.(?:pem|key))")
 
 

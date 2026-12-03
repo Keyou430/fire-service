@@ -86,9 +86,9 @@ def task_count(app):
 def test_default_capability_blocks_missing_real_scope(app, client, formal):
     app.state.test_identity.permissions.add("fire.content.send")
     value = client.get(API + "/manual-yiyi/capabilities").json()["data"]
-    assert not value["available"] and "忽略接收范围" in value["reason"]
+    assert not value["available"] and value["recipientPolicy"] == "configured" and "后端配置" in value["reason"]
     assert preview(client, formal).status_code == 503
-    assert client.get(API + "/manual-yiyi/members").status_code == 503
+    assert client.get(API + "/manual-yiyi/members").status_code == 422
     assert task_count(app) == 0
 
 

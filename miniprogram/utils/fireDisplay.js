@@ -13,6 +13,9 @@ function getFireErrorState(error) {
   if (code === 'FIRE_NOT_CONFIGURED') {
     return { status: 'pending', message: '内容准备中，发布后将在这里展示' };
   }
+  if (code === 'FIRE_PREVIEW_AUTH_REQUIRED') {
+    return { status: 'preview', message: '本次预览授权无效、已使用或已到期。请让开发人员重新生成二维码，再用当前微信账号扫码；微信登录不能恢复预览授权。' };
+  }
   if (Number(code) === 401) {
     return { status: 'login', message: '请使用本单位内部账号登录后查看' };
   }
@@ -46,6 +49,7 @@ function buildFireStateCard(error) {
   const titles = {
     pending: '消防资讯准备中',
     login: '登录后查看消防资讯',
+    preview: '需要重新扫码预览',
     forbidden: '暂无资讯查看权限',
     missing: '资讯暂不可用',
     error: '资讯暂时无法加载'
@@ -91,7 +95,9 @@ function splitFireArticle(html) {
   while ((match = pattern.exec(html))) {
     addHtml(html.slice(offset, match.index));
     const source = /\bsrc\s*=\s*"([^"]+)"/i.exec(match[1]);
-    if (source && /^https:\/\/[a-zA-Z0-9.-]+(?::[0-9]+)?\/api\/fire\/files\/[A-Za-z0-9_-]+$/.test(source[1])) result.push({ type: 'video', src: source[1], key: 'block-' + result.length, failed: false });
+    const trustedVideo = source && (/^https:\/\/[a-zA-Z0-9.-]+(?::[0-9]+)?\/api\/fire\/files\/[A-Za-z0-9_-]+$/.test(source[1])
+      || (/^http:\/\//.test(source[1]) && require('./fireApi.js').resolveFireVideoSource(source[1]) !== source[1]));
+    if (trustedVideo) result.push({ type: 'video', src: source[1], key: 'block-' + result.length, failed: false });
     else addHtml('<p>视频暂不可用，请刷新正文后重试。</p>');
     offset = pattern.lastIndex;
   }

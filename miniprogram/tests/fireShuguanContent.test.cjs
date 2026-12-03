@@ -14,7 +14,7 @@ function harness(options={}) {
   const config={baseURL:'https://business.test',fire:{baseURL:origin,...options.fire}};
   const wx={getStorageSync:()=>token,request:req=>requests.push(req),navigateTo:req=>calls.push(req)};
   const module={exports:{}};
-  vm.runInNewContext(read('utils/fireApi.js'),{module,require:()=>({Config:config}),wx});
+  vm.runInNewContext(read('utils/fireApi.js'),{module,require: name => name.endsWith('fireLog.js') ? { writeFireLog() {} } : ({ Config: config}),wx});
   if (options.authorized !== false) module.exports.setFireSessionProvider(({origin})=>({origin,accessToken:'verified-fire-session',expiresAt:new Date(Date.now()+600000).toISOString()}));
   function page(name) {
     let definition;

@@ -64,3 +64,21 @@ def publish(client, article):
 def transition(client, article, action, **extra):
     return client.post(f"/api/fire/admin/v1/articles/{article['id']}/{action}",
         json={"revision": article["revision"], "publicationVersion": article["publicationVersion"], **extra})
+
+
+@pytest.fixture
+def notification_article(app, client, article):
+    """邑邑严格两条消息需要一个真实的本单位附件；不改变普通文章测试。"""
+    from io import BytesIO
+    from PIL import Image
+    output = BytesIO()
+    Image.new("RGB", (2, 2), "red").save(output, "PNG")
+    response = client.post("/api/fire/admin/v1/article-media", files={"file": ("one.png", output.getvalue(), "image/png")})
+    assert response.status_code == 200, response.text
+    media_id = response.json()["data"]["id"]
+    response = client.put("/api/fire/admin/v1/articles/" + article["id"], json={
+        "revision": article["revision"], "publicationVersion": article["publicationVersion"],
+        "title": article["title"], "summary": article["summary"],
+        "content": article["content"] + '<img src="/api/fire/media/' + media_id + '">', "kind": article["kind"]})
+    assert response.status_code == 200, response.text
+    return response.json()["data"]

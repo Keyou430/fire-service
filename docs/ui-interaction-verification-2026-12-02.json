@@ -1,0 +1,110 @@
+{
+  "date": "2026-12-02",
+  "timezone": "Asia/Shanghai",
+  "scope": "independent admin-web UI only; original top tabs retained",
+  "unitTests": {
+    "files": 17,
+    "passed": 142,
+    "failed": 0,
+    "skipped": 0
+  },
+  "typecheck": "passed via pnpm build",
+  "productionBuild": "passed",
+  "browser": {
+    "isolated": true,
+    "serverStarted": false,
+    "writes": [],
+    "errors": [],
+    "checks": [
+      {
+        "name": "existing-sidebar-accordion-and-unsaved-navigation",
+        "passed": true
+      },
+      {
+        "name": "splitter-grip-keyboard-reset-and-menu-escape",
+        "passed": true
+      },
+      {
+        "name": "keyboard-sort-drag-cancel-and-default-order",
+        "passed": true
+      },
+      {
+        "name": "responsive",
+        "width": 1280,
+        "height": 593,
+        "horizontalOverflow": false,
+        "editorHeight": 265,
+        "topTabCount": 5,
+        "globalSidebar": false,
+        "passed": true
+      },
+      {
+        "name": "responsive",
+        "width": 960,
+        "height": 600,
+        "horizontalOverflow": false,
+        "editorHeight": 272,
+        "topTabCount": 5,
+        "globalSidebar": false,
+        "passed": true
+      },
+      {
+        "name": "responsive",
+        "width": 700,
+        "height": 600,
+        "horizontalOverflow": false,
+        "editorHeight": 238,
+        "topTabCount": 5,
+        "globalSidebar": false,
+        "passed": true
+      },
+      {
+        "name": "browser-touch-hold-and-cancel",
+        "passed": true
+      },
+      {
+        "name": "responsive",
+        "width": 390,
+        "height": 844,
+        "horizontalOverflow": false,
+        "editorHeight": 462,
+        "topTabCount": 5,
+        "globalSidebar": false,
+        "passed": true
+      },
+      {
+        "name": "responsive",
+        "width": 900,
+        "height": 420,
+        "horizontalOverflow": false,
+        "editorHeight": 136,
+        "topTabCount": 5,
+        "globalSidebar": false,
+        "passed": true
+      },
+      {
+        "name": "reduced-motion",
+        "passed": true
+      }
+    ],
+    "passed": true
+  },
+  "invariants": {
+    "topTabsPreserved": true,
+    "globalSidebarAdded": false,
+    "articleOrderChanged": false,
+    "backendChanged": false,
+    "miniprogramChanged": false,
+    "dependenciesAdded": false,
+    "servicesStarted": false,
+    "externalMessagesSent": 0,
+    "committed": false,
+    "pushed": false
+  },
+  "limits": [
+    "Browser used static build and fully isolated read-only API fixtures, not live credentials or content",
+    "Touch checks are browser touch emulation, not WeChat phone acceptance",
+    "Existing local preview service in the original workspace was not switched to this build",
+    "Existing linkify initialization and Vite chunk-size warnings remain"
+  ]
+}

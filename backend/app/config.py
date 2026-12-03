@@ -8,6 +8,8 @@ import os
 class Settings:
     data_dir: Path = field(default_factory=lambda: Path(os.environ.get("FIRE_DATA_DIR", "var")))
     public_origin: str = field(default_factory=lambda: os.environ.get("FIRE_PUBLIC_ORIGIN", "https://not-configured.invalid"))
+    yiyi_config_file: str = field(default_factory=lambda: os.environ.get("FIRE_YIYI_CONFIG_FILE", ""))
+    yiyi_business_token: str = field(default_factory=lambda: os.environ.get("FIRE_YIYI_TOKEN", ""), repr=False)
     qweather_api_host: str = ""
     qweather_credential_id: str = ""
     qweather_developer_id: str = ""

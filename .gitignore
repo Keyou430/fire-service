@@ -33,3 +33,7 @@ playwright-report/
 test-results/
 .DS_Store
 Thumbs.db
+
+# Private Yiyi integration material (the .example template stays public)
+yiyi-config.json
+yiyi-token*

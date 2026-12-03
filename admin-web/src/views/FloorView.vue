@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createOperationId } from '../operationId'
 import DisabledHint from '../components/common/DisabledHint.vue'
 import { computed, ref, onMounted } from 'vue'
 import { ElButton, ElEmpty, ElMessage, ElMessageBox, ElRadioButton, ElRadioGroup, ElImage, ElSegmented, ElSkeleton, ElAlert } from 'element-plus'
@@ -14,7 +15,7 @@ const selected = computed(() => history.value.items.find(item => item.id === sel
 const floorLabel = computed(() => ({ '28F': '28楼', '7F': '7楼', '6F_STORAGE': '6楼杂物室' }[floor.value] || floor.value))
 let generation = 0
 async function load() { const request = ++generation; loading.value = true; loadError.value = ''; try { const result = await api<FloorHistory>('/floor-maps/' + floor.value); if (request === generation) { history.value = result; selectedId.value = result.items.find(item => item.id === selectedId.value)?.id || result.items.find(item => item.isCurrent)?.id || result.items[0]?.id || '' } } catch (error) { if (request === generation) loadError.value = (error as Error).message; ElMessage.error((error as Error).message) } finally { if (request === generation) loading.value = false } }
-async function upload(event: Event) { const input = event.target as HTMLInputElement, file = input.files?.[0]; if (!file) return; const chosen = floor.value; busy.value = true; const form = new FormData(); form.append('file', file); form.append('revision', String(history.value.revision)); form.append('operationId', crypto.randomUUID()); try { await api('/floor-maps/' + chosen, { method: 'POST', body: form }); ElMessage.success('新版本已上传，旧版本已留档'); await load() } catch (error) { ElMessage.error((error as Error).message) } finally { busy.value = false; input.value = '' } }
+async function upload(event: Event) { const input = event.target as HTMLInputElement, file = input.files?.[0]; if (!file) return; const chosen = floor.value; busy.value = true; const form = new FormData(); form.append('file', file); form.append('revision', String(history.value.revision)); form.append('operationId', createOperationId()); try { await api('/floor-maps/' + chosen, { method: 'POST', body: form }); ElMessage.success('新版本已上传，旧版本已留档'); await load() } catch (error) { ElMessage.error((error as Error).message) } finally { busy.value = false; input.value = '' } }
 async function activate(id: string) { try { await ElMessageBox.confirm('确认将此历史版本设为当前图？请先核对现场路线。操作会留审计。', '切换当前图'); await api('/floor-maps/' + floor.value + '/versions/' + id + '/activate', json('POST', { revision: history.value.revision })); await load() } catch (error) { if (error instanceof Error) ElMessage.error(error.message) } }
 onMounted(load)
 </script>

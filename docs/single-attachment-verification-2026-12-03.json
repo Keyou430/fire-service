@@ -1,0 +1,59 @@
+{
+  "version": "2026.12.03-yiyi.2",
+  "date": "2026-12-03",
+  "timezone": "Asia/Shanghai",
+  "scope": "Single image-or-video attachment in article body; Yiyi text + one attachment; text-only allowed",
+  "backend": {
+    "passed": 435,
+    "failed": 0,
+    "skipped": 0,
+    "command": "python -m pytest --basetemp <D-drive isolated directory> --junitxml <D-drive artifact>",
+    "evidence": "D:/消安小程序/.codex-artifacts/single-attachment-2026-12-03/1796261799191/backend-junit.xml"
+  },
+  "admin": {
+    "testFiles": 20,
+    "passed": 194,
+    "failed": 0,
+    "command": "node node_modules/vitest/vitest.mjs run --maxWorkers=2",
+    "typecheck": {
+      "result": "passed",
+      "command": "node node_modules/vue-tsc/bin/vue-tsc.js --noEmit"
+    },
+    "build": {
+      "result": "passed",
+      "command": "node node_modules/vite/bin/vite.js build"
+    },
+    "evidence": "D:/消安小程序/.codex-artifacts/single-attachment-2026-12-03/1796261799191/admin-tests-final.txt"
+  },
+  "gitDiffCheck": "passed",
+  "constraints": {
+    "maxAttachments": 1,
+    "allowTextOnly": true,
+    "videoDelivery": "single link card per documented upstream protocol",
+    "upstreamLinkUrl": "",
+    "upstreamCoverUrl": "",
+    "upstreamImages": [],
+    "oldLayoutBindings": "rejected; explicit save/publish sync and operator verification required"
+  },
+  "databaseMigrationAdded": false,
+  "dependency": {
+    "name": "@tiptap/pm",
+    "version": "3.35.0",
+    "note": "Explicit declaration of existing transitive dependency, matching installed Tiptap 3.35.0; lockfile importer only"
+  },
+  "firstPassFindings": "D:/消安小程序/.codex-artifacts/single-attachment-2026-12-03/1796261799191/first-pass-findings.json",
+  "warnings": [
+    "Existing Starlette/httpx deprecation warning",
+    "Existing linkify initialization warning",
+    "ContentView production chunk remains slightly above 500kB"
+  ],
+  "notPerformed": [
+    "No live Yiyi delivery or COS upload",
+    "No host embedded service sync or service restart",
+    "No frontend server started",
+    "No physical WeChat-device acceptance",
+    "No commit, push, deployment or new delivery ZIP",
+    "Miniprogram unchanged by this feature; no rerun claimed"
+  ],
+  "artifactDirectory": "D:/消安小程序/.codex-artifacts/single-attachment-2026-12-03/1796261799191"
+}

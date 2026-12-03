@@ -1,10 +1,12 @@
-const { getFireNewsList } = require('../../../utils/fireApi.js');
+const { getFireNewsList, initializeFireDevicePreview } = require('../../../utils/fireApi.js');
 const { goFireHome, buildFirePath, buildFireLoginPath, decodeFireParam } = require('../../../utils/fireNavigation.js');
 const { getFireErrorState, formatFireDate } = require('../../../utils/fireDisplay.js');
 
 Page({
   data: { keyword: '', queryKeyword: '', items: [], status: 'loading', message: '', loading: false, hasMore: false, nextPage: 1, nextCursor: null, loadMoreError: '' },
   onLoad(options = {}) {
+    if ((options.firePreviewOrigin !== undefined || options.firePreviewCode !== undefined)
+        && typeof initializeFireDevicePreview === 'function') initializeFireDevicePreview(options);
     const keyword = decodeFireParam(options.keyword).slice(0, 80);
     this.setData({ keyword, queryKeyword: keyword });
   },

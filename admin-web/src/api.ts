@@ -13,6 +13,15 @@ export type WeatherLocationInput = components['schemas']['WeatherLocationInput']
 export type DecisionInput = components['schemas']['DecisionInput']
 export type DecisionView = components['schemas']['DecisionView']
 
+export type AuditPage = components['schemas']['AuditPage']
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number, readonly requestId = '', readonly errorKey = '') {
+    super(message + (requestId ? '（请求编号：' + requestId + '）' : ''))
+    this.name = 'ApiError'
+  }
+}
+
 let csrf = ''
 export function setCsrf(value: string) { csrf = value }
 
@@ -20,9 +29,16 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   const headers = new Headers(options.headers)
   if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json')
   if (options.method && options.method !== 'GET') headers.set('X-CSRF-Token', csrf)
-  const response = await fetch('/api/fire/admin/v1' + path, { ...options, headers, credentials: 'same-origin' })
-  const result = await response.json().catch(() => ({ msg: '服务返回格式异常' }))
-  if (!response.ok || result.code !== 200) throw new Error(result.msg || '请求失败，请稍后重试')
+  let response: Response
+  try { response = await fetch('/api/fire/admin/v1' + path, { ...options, headers, credentials: 'same-origin' }) }
+  catch { throw new ApiError('网络连接失败，请检查网络或服务是否启动', 0) }
+  const payload = await response.json().catch(() => null)
+  const result = payload && typeof payload === 'object' ? payload : { msg: '服务返回格式异常' }
+  if (!response.ok || result.code !== 200) {
+    const id = response.headers.get('X-Request-Id') || result.requestId || ''
+    throw new ApiError(result.msg || '请求失败，请稍后重试', response.status,
+      /^[a-f0-9]{32}$/i.test(id) ? id : '', typeof result.errorKey === 'string' ? result.errorKey : '')
+  }
   return result.data as T
 }
 

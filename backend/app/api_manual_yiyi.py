@@ -23,7 +23,8 @@ def members(request: Request, keyword: str = Query(default="", max_length=100), 
 
 @router.post(PREFIX + "/articles/{article_id}/yiyi/previews", response_model=Envelope[s.YiyiPreviewView])
 def preview(article_id: str, data: s.YiyiPreviewInput, request: Request, identity=Depends(sender), db=Depends(get_db)):
-    return {"data": service.preview(db, request.app.state.providers.manual_yiyi, identity, article_id, data)}
+    return {"data": service.preview(db, request.app.state.providers.manual_yiyi, identity, article_id, data,
+        request.app.state.settings, request.app.state.providers.identity)}
 
 
 @router.post(PREFIX + "/manual-yiyi/previews/{preview_id}/confirm", response_model=Envelope[s.YiyiTaskView])

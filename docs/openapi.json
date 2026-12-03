@@ -1971,6 +1971,132 @@
           }
         }
       }
+    },
+    "/api/fire/admin/v1/audit-logs": {
+      "get": {
+        "summary": "Audit Logs",
+        "operationId": "audit_logs_api_fire_admin_v1_audit_logs_get",
+        "parameters": [
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Pagesize"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{32}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "default": "",
+              "title": "Action"
+            }
+          },
+          {
+            "name": "actor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "default": "",
+              "title": "Actor"
+            }
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "default": "",
+              "title": "Target"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AuditPage_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2461,6 +2587,73 @@
         ],
         "title": "AttemptView"
       },
+      "AuditPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AuditView"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "hasMore": {
+            "type": "boolean",
+            "title": "Hasmore"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "hasMore"
+        ],
+        "title": "AuditPage"
+      },
+      "AuditView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "actor": {
+            "type": "string",
+            "title": "Actor"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "createdAt": {
+            "type": "string",
+            "title": "Createdat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "actor",
+          "action",
+          "target",
+          "createdAt"
+        ],
+        "title": "AuditView"
+      },
       "Body_upload_article_media_api_fire_admin_v1_article_media_post": {
         "properties": {
           "file": {
@@ -2673,6 +2866,24 @@
           "data"
         ],
         "title": "Envelope[AttemptPage]"
+      },
+      "Envelope_AuditPage_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "default": 200
+          },
+          "data": {
+            "$ref": "#/components/schemas/AuditPage"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Envelope[AuditPage]"
       },
       "Envelope_DailyNews_": {
         "properties": {
@@ -4284,6 +4495,20 @@
           "reason": {
             "type": "string",
             "title": "Reason"
+          },
+          "recipientPolicy": {
+            "type": "string",
+            "enum": [
+              "configured",
+              "scoped"
+            ],
+            "title": "Recipientpolicy",
+            "default": "configured"
+          },
+          "immediateOnly": {
+            "type": "boolean",
+            "title": "Immediateonly",
+            "default": true
           }
         },
         "additionalProperties": false,
@@ -4413,7 +4638,8 @@
             "type": "string",
             "enum": [
               "selected",
-              "all"
+              "all",
+              "configured"
             ],
             "title": "Scope"
           },
@@ -4473,7 +4699,8 @@
             "type": "string",
             "enum": [
               "selected",
-              "all"
+              "all",
+              "configured"
             ],
             "title": "Scope"
           },
@@ -4482,20 +4709,89 @@
             "title": "Scopelabel"
           },
           "totalCount": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Totalcount"
           },
           "eligibleCount": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Eligiblecount"
           },
           "unboundCount": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Unboundcount"
           },
           "expiresAt": {
             "type": "string",
             "title": "Expiresat"
+          },
+          "textCodePoints": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Textcodepoints"
+          },
+          "notificationText": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notificationtext"
+          },
+          "attachmentType": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "image",
+                  "video"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attachmenttype"
+          },
+          "messageCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Messagecount"
           },
           "scheduledAt": {
             "anyOf": [
@@ -4570,15 +4866,36 @@
             "title": "Scopelabel"
           },
           "totalCount": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Totalcount"
           },
           "eligibleCount": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Eligiblecount"
           },
           "unboundCount": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Unboundcount"
           },
           "status": {
@@ -4636,6 +4953,69 @@
           "createdAt": {
             "type": "string",
             "title": "Createdat"
+          },
+          "providerTaskId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Providertaskid"
+          },
+          "notifyAccounts": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notifyaccounts"
+          },
+          "notifyOk": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notifyok"
+          },
+          "notifyFail": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notifyfail"
+          },
+          "deliveryMayBePartial": {
+            "type": "boolean",
+            "title": "Deliverymaybepartial",
+            "default": false
+          },
+          "upstreamQueryAvailable": {
+            "type": "boolean",
+            "title": "Upstreamqueryavailable",
+            "default": false
           }
         },
         "additionalProperties": false,

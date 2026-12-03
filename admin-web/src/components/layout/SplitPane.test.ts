@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, defineComponent, h, nextTick, onMounted, reactive } from 'vue'
-vi.mock('element-plus', async () => { const { defineComponent, h } = await import('vue'); const box = defineComponent({ setup(_, { slots, attrs }) { return () => h('div', attrs, slots.default?.()) } }); return { ElButton: box, ElSegmented: box, ElSlider: box, ElSplitter: defineComponent({ setup(_, { slots, attrs }) { return () => h('div', attrs, [h('div', { class: 'el-splitter-bar' }, h('div', { class: 'el-splitter-bar__dragger' })), slots.default?.()]) } }), ElSplitterPanel: box } })
+const resizeBridge = vi.hoisted(() => ({ emit: (_event: 'resize' | 'resize-start' | 'resize-end', _sizes: number[]) => {} }))
+vi.mock('element-plus', async () => { const { defineComponent, h } = await import('vue'); const box = defineComponent({ setup(_, { slots, attrs }) { return () => h('div', attrs, slots.default?.()) } }); return { ElButton: box, ElSegmented: box, ElSlider: box, ElSplitter: defineComponent({ emits: ['resize', 'resize-start', 'resize-end'], setup(_, { slots, attrs, emit }) { resizeBridge.emit = (event, sizes) => emit(event, 0, sizes); return () => h('div', attrs, [h('div', { class: 'el-splitter-bar' }, h('div', { class: 'el-splitter-bar__dragger' })), slots.default?.()]) } }), ElSplitterPanel: box } })
 import SplitPane from './SplitPane.vue'
 let app: ReturnType<typeof createApp>, host: HTMLDivElement
 afterEach(() => { app?.unmount(); host?.remove(); localStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
@@ -23,6 +24,34 @@ describe('stable library splitter adapter', () => {
     expect(Number(localStorage.getItem('test-compact'))).toBeCloseTo(.66)
     divider.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await nextTick()
     expect(Number(localStorage.getItem('test-compact'))).toBeCloseTo(.64)
+  })
+
+
+  it('reports actual live sizes but persists only when a resize finishes', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1200)
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+    host = document.createElement('div'); document.body.append(host); app = createApp(SplitPane, { storageKey: 'live-width', compact: true }); app.mount(host); await nextTick(); await nextTick()
+    resizeBridge.emit('resize-start', [696, 504]); resizeBridge.emit('resize', [720,480]); await nextTick()
+    expect(host.querySelector('.workspace-split')?.classList.contains('is-resizing')).toBe(true)
+    expect(host.querySelector('[role="separator"]')?.getAttribute('aria-valuenow')).toBe('60')
+    expect(host.querySelector('[role="separator"]')?.getAttribute('aria-valuetext')).toContain('60%')
+    expect(localStorage.getItem('live-width')).toBeNull()
+    expect([...host.querySelectorAll('button')].some(button => button.textContent === '恢复默认比例')).toBe(true)
+    expect(host.querySelector('[aria-label="加宽编辑"]')).not.toBeNull()
+    resizeBridge.emit('resize-end', [720,480]); await nextTick()
+    expect(Number(localStorage.getItem('live-width'))).toBeCloseTo(.6)
+    const handle = host.querySelector('[role="separator"]')!
+    handle.dispatchEvent(new KeyboardEvent('keydown', { key:'ArrowRight', shiftKey:true, bubbles:true, cancelable:true })); await nextTick()
+    expect(Number(localStorage.getItem('live-width'))).toBeCloseTo(.7)
+  })
+  it('does not squeeze two panels below minimum widths in compact mode', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600)
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+    host = document.createElement('div'); document.body.append(host); app=createApp(SplitPane,{storageKey:'small-width',compact:true,breakpoint:0}); app.mount(host); await nextTick(); await nextTick()
+    expect(host.querySelector('.workspace-split')?.classList.contains('is-single')).toBe(true)
+    expect(host.querySelector('.split-end .split-content')?.hasAttribute('inert')).toBe(true)
+    expect(host.querySelector('[role="separator"]')?.getAttribute('tabindex')).toBe('-1')
+    expect(host.querySelector('.compact-layout-controls')).toBeNull()
   })
 
 })

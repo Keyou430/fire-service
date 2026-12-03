@@ -106,7 +106,7 @@ describe('pre-integration gap regressions', () => {
     ;(host.querySelector('.article-item') as HTMLButtonElement).click(); await flush()
     expect(host.querySelector('[data-manual-send]')).not.toBeNull()
     expect(button('立即邑邑发送').disabled).toBe(true)
-    expect(button('定时发送').disabled).toBe(true)
+    expect(host.textContent).not.toContain('定时发送')
     expect(button('发送记录').disabled).toBe(false)
     button('发送记录').click(); await flush()
     expect(sendShowMock).toHaveBeenCalledWith('history')
@@ -182,6 +182,23 @@ describe('pre-integration gap regressions', () => {
     expect(create.closest('[data-disabled-reason]')?.getAttribute('data-disabled-reason')).toContain('没有内容编辑权限')
     create.click(); await flush()
     expect(apiMock.mock.calls.some(([, options]) => !!options?.method)).toBe(false)
+  })
+
+
+  it('animates only the existing property sidebar and preserves unsaved fields and editor when collapsed', async () => {
+    await mount()
+    const input = host.querySelector('[aria-label="文章标题"]') as HTMLTextAreaElement
+    input.value = '折叠时保留的草稿'; input.dispatchEvent(new Event('input', { bubbles:true })); await flush()
+    const editor = host.querySelector('[data-editor]'), requests = apiMock.mock.calls.length
+    button('折叠文章属性').click(); await flush()
+    expect(host.querySelector('.properties-column')?.classList.contains('is-collapsed')).toBe(true)
+    expect(host.querySelector('.properties-column')?.hasAttribute('inert')).toBe(true)
+    expect(document.activeElement).toBe(button('展开文章属性'))
+    button('展开文章属性').click(); await flush()
+    expect(host.querySelector('[aria-label="文章标题"]')).toBe(input)
+    expect(input.value).toBe('折叠时保留的草稿')
+    expect(host.querySelector('[data-editor]')).toBe(editor)
+    expect(apiMock.mock.calls.length).toBe(requests)
   })
 
 })

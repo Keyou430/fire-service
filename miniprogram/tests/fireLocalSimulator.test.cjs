@@ -16,7 +16,7 @@ function harness(options = {}) {
     downloadFile: options.downloadFile,
     request: request => { requests.push(request); request.success({ statusCode: 200, data: { code: 200, data: options.response || { items: [], hasMore: false, nextCursor: null } } }); }
   };
-  vm.runInNewContext(source, { module, wx, require: () => ({ Config: options.config || { fire: {} } }) });
+  vm.runInNewContext(source, { module, wx, require: name => name.endsWith('fireLog.js') ? { writeFireLog() {} } : ({ Config: options.config || { fire: {} } }) });
   return { api: module.exports, requests };
 }
 test('explicit local simulator profile reads the actual independent API without a business login', async () => {

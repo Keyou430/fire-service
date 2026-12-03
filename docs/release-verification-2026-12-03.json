@@ -1,0 +1,89 @@
+{
+  "version": "2026.12.03",
+  "date": "2026-12-03",
+  "timezone": "Asia/Shanghai",
+  "status": "local-delivery-candidate",
+  "git": {
+    "baseCommit": "9846ef8704eb946dd48712f8ce7e76dfd476a014",
+    "containsUncommittedChanges": true,
+    "committedByThisTask": false,
+    "pushedByThisTask": false
+  },
+  "scope": [
+    "top-five-tab-interactions",
+    "audit-and-request-diagnostics",
+    "fire-miniprogram-preview-authorization",
+    "LAN-HTTP-operation-ID-compatibility",
+    "source-and-admin-static-delivery"
+  ],
+  "backend": {
+    "command": "python -m pytest -q --basetemp <new private isolated directory>",
+    "passed": 333,
+    "failed": 0,
+    "skipped": 0,
+    "temporaryDatabaseOnly": true
+  },
+  "admin": {
+    "command": "pnpm test; pnpm build",
+    "testFiles": 20,
+    "passed": 153,
+    "failed": 0,
+    "productionBuild": "passed",
+    "typecheck": "passed"
+  },
+  "miniprogram": {
+    "command": "node --test tests/*.test.cjs",
+    "passed": 135,
+    "failed": 0,
+    "skipped": 0,
+    "nativeWxmlCompiler": true,
+    "nativeWxmlRendering": true,
+    "hostBusinessCoverage": "fire-specific fragments only"
+  },
+  "browser": {
+    "command": "node tools/uiInteractionsSmoke.mjs",
+    "checks": 10,
+    "passed": true,
+    "errors": 0,
+    "writes": 0,
+    "isolated": true,
+    "serverStarted": false,
+    "topTabs": 5
+  },
+  "contract": {
+    "equal": true,
+    "paths": 48,
+    "operations": 54,
+    "migrationHeadFiles": "0008_weather_content"
+  },
+  "protectedFiles": {
+    "protectedFiles": 54,
+    "unexpectedChanges": []
+  },
+  "fireHostSourceParity": {
+    "files": 9,
+    "differences": 0
+  },
+  "knownWarnings": [
+    "Existing Starlette/httpx deprecation",
+    "Existing linkify initialization notices",
+    "ContentView build chunk remains above 500 kB"
+  ],
+  "boundaries": {
+    "productionDatabaseModified": false,
+    "productionSsoImplemented": false,
+    "servicesStartedOrReloaded": false,
+    "firewallChanged": false,
+    "realMessageDelivery": false,
+    "physicalWeChatDeviceVerified": false,
+    "miniProgramPublished": false,
+    "oldQrCodesIncluded": false
+  },
+  "remainingAcceptance": [
+    "Formal identity, organization and permission mapping",
+    "Trusted dedicated fire session exchange",
+    "HTTPS/WeChat legal-domain setup and cross-device networking",
+    "WeChat physical-device reading and media playback",
+    "Controlled content database/media/credentials migration if deploying elsewhere"
+  ]
+}

@@ -398,3 +398,17 @@ class ArticleLinksInput(PublicationInput):
         if len(set(value)) != len(value) or any(not re.fullmatch(r"[a-f0-9]{32}", item) for item in value):
             raise ValueError("宣导标识不得重复且必须有效")
         return value
+
+
+class AuditView(Contract):
+    id: str
+    actor: str
+    action: str
+    target: str
+    createdAt: str
+
+
+class AuditPage(Contract):
+    items: list[AuditView]
+    hasMore: bool
+    nextCursor: str | None = None

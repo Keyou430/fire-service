@@ -1,6 +1,7 @@
 import mimetypes
 import re
 import uuid
+from time import perf_counter
 from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -9,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, OperationalError
 from .config import Settings
+from .request_log import RequestLog
 from .db import connect
 from .errors import DomainError
 from .integrations import configured_providers, IntegrationUnavailable
@@ -18,6 +20,7 @@ from .api_operations import router as operations_router
 from .api_weather import router as weather_router
 from .api_weather_content import router as weather_content_router
 from .api_runtime import router as runtime_router
+from .api_audit import router as audit_router
 from .api_manual_yiyi import router as manual_yiyi_router
 
 
@@ -57,10 +60,20 @@ def create_app(settings=None, providers=None):
     application.state.database = connect(settings)
     application.add_middleware(BodyLimit, limit=settings.max_image_bytes + 65536, video_limit=settings.max_video_bytes + 65536)
 
+    request_log = RequestLog(settings.data_dir)
+    application.state.request_log = request_log
+
     @application.middleware("http")
     async def response_headers(request, call_next):
         request.state.request_id = uuid.uuid4().hex
-        response = await call_next(request)
+        started = perf_counter()
+        try:
+            response = await call_next(request)
+        except Exception:
+            request.state.error_key = "internal_error"
+            response = JSONResponse({"code": 500, "msg": "服务暂时异常，请提供请求编号联系维护人员",
+                                     "errorKey": "internal_error", "requestId": request.state.request_id}, 500)
+        request_log.write(request, response.status_code, (perf_counter() - started) * 1000)
         response.headers["X-Request-Id"] = request.state.request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
         if response.status_code in (200, 304) and re.fullmatch(r"/admin/assets/[^/]+-[A-Za-z0-9_-]{8}\.(?:js|css)", request.url.path):
@@ -72,22 +85,26 @@ def create_app(settings=None, providers=None):
 
     @application.exception_handler(DomainError)
     async def domain_error(request, error):
+        request.state.error_key = error.key
         return JSONResponse({"code": error.status, "msg": error.message, "errorKey": error.key,
                              "requestId": getattr(request.state, "request_id", "")}, error.status)
 
     @application.exception_handler(RequestValidationError)
     async def validation_error(request, error):
+        request.state.error_key = "validation_failed"
         # Do not echo submitted credentials, HTML or uploaded bytes in errors.
         return JSONResponse({"code": 422, "msg": "参数不合法，请检查输入格式和时间", "errorKey": "validation_failed",
                              "requestId": getattr(request.state, "request_id", "")}, 422)
 
     @application.exception_handler(IntegrityError)
     async def integrity_error(request, error):
-        return JSONResponse({"code": 409, "msg": "记录或版本冲突，请刷新后重试", "errorKey": "conflict"}, 409)
+        request.state.error_key = "conflict"
+        return JSONResponse({"code": 409, "msg": "记录或版本冲突，请刷新后重试", "errorKey": "conflict", "requestId": request.state.request_id}, 409)
 
     @application.exception_handler(OperationalError)
     async def storage_error(request, error):
-        return JSONResponse({"code": 503, "msg": "存储暂不可用，请联系维护人员", "errorKey": "storage_unavailable"}, 503)
+        request.state.error_key = "storage_unavailable"
+        return JSONResponse({"code": 503, "msg": "存储暂不可用，请联系维护人员", "errorKey": "storage_unavailable", "requestId": request.state.request_id}, 503)
 
     @application.get("/healthz")
     def health():
@@ -98,7 +115,7 @@ def create_app(settings=None, providers=None):
         try:
             with application.state.database() as db:
                 version = db.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-                if version != "0008_weather_content":
+                if version != "0009_yiyi_publications":
                     raise ValueError("schema mismatch")
             return {"status": "ready", "externalIntegrations": "separately_gated"}
         except Exception:
@@ -116,6 +133,7 @@ def create_app(settings=None, providers=None):
     application.include_router(weather_router)
     application.include_router(weather_content_router)
     application.include_router(runtime_router)
+    application.include_router(audit_router)
     static = Path(__file__).resolve().parents[2] / "admin-web" / "dist"
     if static.is_dir():
         application.mount("/admin", StaticFiles(directory=static, html=True), name="admin")

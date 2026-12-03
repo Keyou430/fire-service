@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createOperationId } from '../operationId'
 import DisabledHint from './common/DisabledHint.vue'
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { ElAlert, ElButton, ElDialog, ElMessage, ElMessageBox } from 'element-plus'
@@ -20,7 +21,7 @@ async function refresh() {
 }
 async function show(mode: 'send' | 'schedule' | 'history') {
   if (mode !== 'history' && (!props.article || !props.eligible)) return
-  schedule.value = mode === 'schedule'; scheduledAt.value = ''; history.value = mode === 'history'; result.value = null; error.value = ''; requestKey = crypto.randomUUID(); open.value = true
+  schedule.value = mode === 'schedule'; scheduledAt.value = ''; history.value = mode === 'history'; result.value = null; error.value = ''; requestKey = createOperationId(); open.value = true
   await refresh()
   if (!history.value && props.article) result.value = records.value.find(item => item.articleId === props.article?.id && item.publicationVersion === props.article.publicationVersion) || null
 }

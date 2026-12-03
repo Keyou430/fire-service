@@ -31,7 +31,7 @@ function harness(options = {}) {
     if (modules[file]) return modules[file];
     const module = { exports: {} };
     vm.runInNewContext(read(file), { module, wx, Date, getCurrentPages: () => stack,
-      require: () => ({ Config: config }) }, { filename: file });
+      require: name => name.endsWith('fireLog.js') ? { writeFireLog() {} } : ({ Config: config }) }, { filename: file });
     modules[file] = module.exports;
     return module.exports;
   }
@@ -260,4 +260,60 @@ test('returning to the fire zone reuses its existing stack entry', () => {
   h.setStack([{ route: 'packageFire/pages/newsDetail/newsDetail' }]);
   h.navigation.goFireHome();
   assert.equal(h.calls.at(-1)[1].url, h.navigation.FIRE_HOME_PATH);
+});
+
+
+test('preview authorization failures show rescan guidance on every fire screen instead of a login button', async () => {
+  const rejectPreview = () => Promise.reject(fireError('FIRE_PREVIEW_AUTH_REQUIRED'));
+  const h = harness({ api: { getDailyFireNews: rejectPreview, getFireNotices: rejectPreview,
+    getFireNewsList: rejectPreview, getFireNewsDetail: rejectPreview, getFireFloorMap: rejectPreview } });
+  const home = h.page('packageFire/pages/home/home.js');
+  const list = h.page('packageFire/pages/newsList/newsList.js');
+  const detail = h.page('packageFire/pages/newsDetail/newsDetail.js', { id: 'article-1' });
+  const map = h.page('packageFire/pages/floorMap/floorMap.js', { floorId: '28F' });
+  await Promise.all([home.loadDailyNews(), home.loadNotices(), list.reloadNews(), detail.loadArticle(), map.loadMap()]);
+  for (const page of [home, list, detail, map]) {
+    assert.equal(page.data.status, 'preview'); assert.match(page.data.message, /重新.*扫码/);
+  }
+  assert.equal(home.data.noticesStatus, 'preview');
+  assert.match(home.data.noticesMessage, /重新.*扫码/);
+  assert.equal(home.data.news.title, '需要重新扫码预览');
+  assert.equal(h.calls.filter(call => ['navigateTo', 'redirectTo'].includes(call[0])).length, 0);
+  for (const name of ['newsList', 'newsDetail', 'floorMap']) {
+    const template = read('packageFire/pages/' + name + '/' + name + '.wxml');
+    assert.match(template, /status === 'preview'/);
+    assert.match(template, /wx:if="{{status === 'login'}}"/);
+  }
+  const index = h.page('pages/index/index.js');
+  await index.loadFireCard(); assert.equal(index.data.fireCard.title, '需要重新扫码预览');
+});
+test('real business authentication and permission errors retain their original login and forbidden states', () => {
+  const h = harness();
+  assert.equal(h.display.getFireErrorState(fireError(401)).status, 'login');
+  assert.equal(h.display.getFireErrorState(fireError(403)).status, 'forbidden');
+});
+
+const { defaultCompilerPath: previewCompiler, compilePageWxml: compilePreviewPage, flattenTree: previewNodes } = require('./helpers/renderMiniProgram.cjs');
+test('native WXML rendering hides preview login buttons and retains actual login buttons', { skip: !previewCompiler || !fs.existsSync(previewCompiler) }, () => {
+  const h = harness();
+  const state = h.display.getFireErrorState(fireError('FIRE_PREVIEW_AUTH_REQUIRED'));
+  for (const name of ['home', 'newsList', 'newsDetail', 'floorMap']) {
+    const page = h.page('packageFire/pages/' + name + '/' + name + '.js', { id: 'article-1', floorId: '28F' });
+    const render = compilePreviewPage('packageFire/pages/' + name + '/' + name + '.wxml');
+    const data = { ...page.data, ...state, noticesStatus: 'preview', noticesMessage: state.message,
+      news: h.display.buildFireStateCard(fireError('FIRE_PREVIEW_AUTH_REQUIRED')) };
+    const tree = render(data);
+    assert.match(JSON.stringify(tree), /需要重新扫码预览/);
+    const loginButton = node => node.tag === 'wx-button' && /登录(?:查看|阅读)/.test(JSON.stringify(node));
+    assert.equal(previewNodes(tree).some(loginButton), false);
+    assert.equal(previewNodes(render({ ...data, status: 'login', noticesStatus: 'login' })).some(loginButton), true);
+  }
+});
+
+test('preview packaging excludes local test evidence and documentation without removing fire pages', () => {
+  const config = JSON.parse(read('host-fragments/project.pack-options.json'));
+  const ignoredFolders = config.packOptions.ignore.filter(item => item.type === 'folder').map(item => item.value);
+  for (const folder of ['.test-runs', 'docs', 'tests', 'fire-service']) assert.equal(ignoredFolders.includes(folder), true);
+  assert.equal(ignoredFolders.includes('packageFire'), false);
+  assert.equal(ignoredFolders.includes('utils'), false);
 });

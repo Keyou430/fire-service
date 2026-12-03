@@ -13,14 +13,15 @@ MISSING_REASON = "成员目录、真实接收范围与服务端发送授权尚�
 
 def capabilities(provider, identity):
     if not provider.connected:
-        return {"available": False, "reason": MISSING_REASON}
+        return {"available": False, "reason": getattr(provider, "reason", MISSING_REASON), "recipientPolicy": "configured"}
     allowed = "fire.content.send" in identity.permissions
-    return {"available": allowed, "reason": "" if allowed else "当前账号未获数管映射的邑邑发送权限"}
+    return {"available": allowed, "reason": "" if allowed else "当前账号未获数管映射的邑邑发送权限",
+        "recipientPolicy": "configured" if getattr(provider, "configured_recipients", False) else "scoped"}
 
 
 def require_provider(provider):
     if not provider.connected:
-        raise DomainError(503, "manual_yiyi_not_connected", MISSING_REASON)
+        raise DomainError(503, "manual_yiyi_not_connected", getattr(provider, "reason", MISSING_REASON))
 
 
 def digest(value):
@@ -43,6 +44,8 @@ def check_members(members, identity):
 
 
 def members(provider, identity, keyword, cursor, limit):
+    if getattr(provider, "configured_recipients", False):
+        raise DomainError(422, "yiyi_members_unsupported", "最新接口不提供前端选人或全员目录")
     require_provider(provider)
     result = external_read(lambda: provider.members(identity, keyword, cursor, limit), YiyiMemberPage)
     check_members(result.items, identity)
@@ -88,7 +91,10 @@ def preview_view(item):
         "scheduledAt": iso(item.scheduled_at)}
 
 
-def preview(db, provider, identity, article_id, data):
+def preview(db, provider, identity, article_id, data, settings=None, identities=None):
+    if getattr(provider, "configured_recipients", False):
+        from .yiyi_configured_service import preview as configured_preview
+        return configured_preview(db, provider, identity, article_id, data, settings, identities)
     require_provider(provider)
     scheduled_at = int(data.scheduledAt.timestamp()) if data.scheduledAt is not None else None
     check_schedule(scheduled_at)
@@ -139,6 +145,9 @@ BLOCK_REASONS = {
 
 def task_view(db, identity, task_id):
     item, snapshot = task(db, identity, task_id)
+    if snapshot.scope == "configured":
+        from .yiyi_configured_service import task_view as configured_task
+        return configured_task(db, identity, task_id)
     audience = YiyiAudience.model_validate_json(snapshot.audience)
     totals = counts(audience)
     receipt = YiyiReceipt.model_validate_json(snapshot.result) if snapshot.result else None
@@ -181,6 +190,9 @@ def save_result(db, identity, task_id, receipt):
 
 def confirm(db, providers, identity, preview_id, data):
     provider = providers.manual_yiyi
+    if getattr(provider, "configured_recipients", False):
+        from .yiyi_configured_service import confirm as configured_confirm
+        return configured_confirm(db, providers, identity, preview_id, data)
     snapshot = owned_preview(db, identity, preview_id)
     request_digest = digest({"actor": identity.subject, "preview": snapshot.id})
     keyed = db.scalar(select(m.Dispatch).where(m.Dispatch.organization == identity.organization, m.Dispatch.request_key == data.requestKey))
@@ -293,6 +305,8 @@ def cancel(db, identity, task_id):
 
 def refresh(db, provider, identity, task_id):
     item, snapshot = task(db, identity, task_id)
+    if snapshot.scope == "configured":
+        return task_view(db, identity, task_id)  # The supplied contract has no upstream query endpoint.
     if item.status not in {"unknown", "sending"}:
         return task_view(db, identity, item.id)
     if item.status == "sending" and now() - item.send_started_at < 90:

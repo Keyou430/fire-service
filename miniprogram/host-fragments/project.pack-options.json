@@ -1,0 +1,22 @@
+{
+  "packOptions": {
+    "ignore": [
+      {
+        "value": ".test-runs",
+        "type": "folder"
+      },
+      {
+        "value": "docs",
+        "type": "folder"
+      },
+      {
+        "value": "tests",
+        "type": "folder"
+      },
+      {
+        "value": "fire-service",
+        "type": "folder"
+      }
+    ]
+  }
+}

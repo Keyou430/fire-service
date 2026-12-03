@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import DisabledHint from '../components/common/DisabledHint.vue'
-import { computed, nextTick, ref, shallowRef, onMounted, onBeforeUnmount, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, onMounted, onBeforeUnmount, watch, useId } from 'vue'
 import { ElAlert, ElButton, ElDialog, ElDrawer, ElMessage, ElMessageBox } from 'element-plus'
 import SplitPane from '../components/layout/SplitPane.vue'
 import StatusTag from '../components/common/StatusTag.vue'
@@ -13,14 +13,11 @@ import ArticleKindPicker from '../components/content/ArticleKindPicker.vue'
 import PreviewPane from '../components/preview/PreviewPane.vue'
 import BodyEditor from '../components/BodyEditor.vue'
 import ManualYiyiSend from '../components/ManualYiyiSend.vue'
-import FixedTwoYiyiTest from '../components/FixedTwoYiyiTest.vue'
 import { api, json, type Article, type ArticlePage, type ArticleInput } from '../api'
 import { editorImages, dateText, minuteInShanghai } from '../schedule'
 const publicationLabels = { draft: '草稿', scheduled: '待发布', published: '已发布' }
 const props = defineProps<{ permissions: string[]; initialArticleId?: string }>()
 const articleLinks = ref<InstanceType<typeof ArticleLinks>>(), linkageDirty = ref(false)
-const fixedTest = ref(false), fixedSend = ref<InstanceType<typeof FixedTwoYiyiTest>>()
-onMounted(async () => { if (window.location.origin !== 'https://127.0.0.1:8766' || !props.permissions.includes('fire.content.send')) return; try { const value = await api<{ available: boolean; testOnly: boolean }>('/local-test-yiyi/capabilities'); fixedTest.value = value.available && value.testOnly } catch { fixedTest.value = false } })
 const editorGeneration = ref(0), bodyEditor = ref<InstanceType<typeof BodyEditor>>()
 const items = shallowRef<Article[]>([]), current = shallowRef<Article | null>(null), busy = ref(false), preview = ref('')
 const filter = ref('all'), scheduledAt = ref(''), publicationRefreshError = ref('')
@@ -32,10 +29,11 @@ const form = ref<ArticleInput>({ title: '', summary: '', content: '<p></p>', kin
 const workspaceElement = ref<HTMLElement>(), workspaceWidth = ref(1280), viewportWidth = ref(window.innerWidth), listOpen = ref(false), listLoading = ref(false), listError = ref('')
 const previewHtml = shallowRef(''), verifyState = ref<'local' | 'verifying' | 'verified' | 'stale' | 'error'>('local'), verifyError = ref(''), verifiedRevision = ref<number>(), isVerifying = ref(false)
 const categoryChosen = ref(false), categoryDialogOpen = ref(false), propertiesCollapsed = ref(window.innerWidth < 1366), propertiesDrawerOpen = ref(false), scheduleOpen = ref(false)
+const propertiesPanelId = 'article-properties-' + useId(), propertiesRail = ref<HTMLButtonElement>()
 const inlineProperties = ref<InstanceType<typeof ArticleProperties>>(), drawerProperties = ref<InstanceType<typeof ArticleProperties>>(), manualSend = ref<InstanceType<typeof ManualYiyiSend>>()
 const splitMode = ref<'split' | 'start-only' | 'end-only'>('split'), focused = ref(false), cursorSection = ref(-1), dirty = ref(false), saveAttempted = ref(false), activeAction = ref(''), actionFailure = ref('')
 const narrowProperties = computed(() => viewportWidth.value < 1366)
-const narrowEditor = computed(() => workspaceWidth.value - (focused.value ? 0 : propertiesCollapsed.value || narrowProperties.value ? 48 : 292) < 840)
+const narrowEditor = computed(() => workspaceWidth.value - (focused.value ? 0 : propertiesCollapsed.value || narrowProperties.value ? 56 : 292) < 840)
 let pendingTitleFocus = false, previousPropertiesCollapsed = false
 function changeSplitMode(mode: 'split' | 'start-only' | 'end-only') { splitMode.value = narrowEditor.value && mode === 'split' ? 'start-only' : mode }
 function toggleFocus() {
@@ -53,6 +51,7 @@ async function openProperties(focusTitle = false) {
   if (narrowProperties.value) { pendingTitleFocus = focusTitle; propertiesDrawerOpen.value = true }
   else { propertiesCollapsed.value = false; await nextTick(); if (focusTitle) await inlineProperties.value?.focusTitle() }
 }
+async function collapseProperties() { propertiesCollapsed.value = true; await nextTick(); propertiesRail.value?.focus() }
 function drawerOpened() { if (pendingTitleFocus) { pendingTitleFocus = false; void drawerProperties.value?.focusTitle() } }
 function requestNew() { if (!busy.value && props.permissions.includes('fire.content.edit')) categoryDialogOpen.value = true }
 async function chooseKind(kind: ArticleInput['kind']) {
@@ -63,7 +62,7 @@ async function chooseKind(kind: ArticleInput['kind']) {
 }
 function requestPublication(action: 'publish' | 'schedule' | 'cancel-publication' | 'withdraw') { if (action === 'schedule') scheduleOpen.value = true; else void runPublication(action) }
 async function submitSchedule() { await runPublication('schedule'); if (current.value?.status === 'scheduled') scheduleOpen.value = false }
-function requestSend(mode: 'immediate' | 'schedule' | 'history' | 'fixed-test' | 'fixed-schedule' | 'fixed-history') { if (mode === 'fixed-test' || mode === 'fixed-schedule' || mode === 'fixed-history') { if (fixedTest.value && !busy.value && !isVerifying.value && (mode === 'fixed-history' || !sendReason.value)) void fixedSend.value?.show(mode === 'fixed-history' ? 'history' : mode === 'fixed-schedule' ? 'schedule' : 'send'); return } if (!busy.value && !isVerifying.value && props.permissions.includes('fire.content.send') && (mode === 'history' || !sendReason.value)) void manualSend.value?.show(mode) }
+function requestSend(mode: 'immediate' | 'history') { if (!busy.value && !isVerifying.value && props.permissions.includes('fire.content.send') && (mode === 'history' || !sendReason.value)) void manualSend.value?.show(mode) }
 const saveReason = computed(() => !props.permissions.includes('fire.content.edit') ? '当前身份没有内容编辑权限' : !categoryChosen.value ? '请先选择文章分类' : !canEditHere.value ? '请先撤回发布或取消预约，再编辑草稿' : '')
 const publicationReason = computed(() => !props.permissions.includes('fire.content.publish') ? '当前身份没有发布权限' : !current.value ? '请先保存草稿，再确认发布' : current.value.status === 'published' ? '内容已发布，可通过下拉菜单撤回' : dirty.value || unsaved() ? '请先保存当前草稿，再确认发布' : bodyEditor.value?.isUploading() ? '请等待媒体上传完成' : '')
 const sendReason = computed(() => !props.permissions.includes('fire.content.send') ? '当前身份没有邑邑发送权限' : !current.value ? '请先从内容列表选择已发布文章，或保存并发布当前文章' : current.value.status === 'scheduled' ? '文章仍在待发布；预约时间为' + dateText(current.value.scheduledAt) + '，实际发布后才能邑邑发送' : current.value.status !== 'published' ? '当前文章是草稿，请先保存并发布，再进行邑邑发送' : dirty.value || unsaved() ? '请先保存并发布当前修改，再进行邑邑发送' : '')
@@ -174,14 +173,14 @@ defineExpose({ canLeave })
   <div ref="workspaceElement" class="content-workspace" :class="{ 'is-focused': focused }" @keydown.esc.capture="leaveFocus">
     <header class="page-header">
       <div class="content-heading"><h1>资讯与固定宣导</h1><StatusTag :status="current?.status || 'draft'" :label="current ? publicationLabels[current.status] + ' · 修订 r' + current.revision : '新建草稿'" /><span v-if="dirty" class="muted" aria-live="polite">未保存</span><span v-if="isVerifying || busy" class="muted" role="status">{{ isVerifying ? '正在保存并核验…' : '正在处理…' }}</span></div>
-      <PublishBar :fixed-test="fixedTest" :can-edit="canEditHere" :has-article="!!current" :can-send="permissions.includes('fire.content.send')" :can-publish="permissions.includes('fire.content.publish')" :published="current?.status === 'published'" :busy="busy" :verifying="isVerifying" :active-action="activeAction" :save-reason="saveReason" :publication-reason="publicationReason" :send-reason="sendReason" :actions="actions" @save="runSave" @publication="requestPublication" @send="requestSend">
+      <PublishBar :can-edit="canEditHere" :has-article="!!current" :can-send="permissions.includes('fire.content.send')" :can-publish="permissions.includes('fire.content.publish')" :published="current?.status === 'published'" :busy="busy" :verifying="isVerifying" :active-action="activeAction" :save-reason="saveReason" :publication-reason="publicationReason" :send-reason="sendReason" :actions="actions" @save="runSave" @publication="requestPublication" @send="requestSend">
         <template #navigation><DisabledHint :reason="(busy) ? (isVerifying ? '正在核验文章，请等待完成' : '正在处理文章，请等待当前操作完成') : ''"><el-button :disabled="busy" :type="listError ? 'danger' : undefined" @click="listOpen = true">内容列表{{ listError ? ' · 加载失败' : ' (' + items.length + ')' }}</el-button></DisabledHint><DisabledHint :reason="(busy || !permissions.includes('fire.content.edit')) ? (busy ? '正在处理文章，请稍候' : '当前身份没有内容编辑权限') : ''"><el-button :disabled="busy || !permissions.includes('fire.content.edit')" @click="requestNew">新建</el-button></DisabledHint></template>
       </PublishBar>
     </header>
     <ArticleLinks ref="articleLinks" :article="current" :editable="editable" @dirty="linkageDirty = $event" />
     <div class="content-main">
-      <div v-if="!narrowProperties" v-show="!propertiesCollapsed && !focused" class="properties-column"><ArticleProperties ref="inlineProperties" v-model="form" :editable="editable" :disabled-reason="editReason" :chosen="categoryChosen" :save-attempted="saveAttempted" collapsible @collapse="propertiesCollapsed = true" /></div>
-      <button v-if="!focused && (propertiesCollapsed || narrowProperties)" type="button" class="properties-rail" aria-label="展开文章属性" :aria-expanded="propertiesDrawerOpen" @click="openProperties()"><span aria-hidden="true">›</span><span>文章属性</span></button>
+      <div v-if="!narrowProperties" :id="propertiesPanelId" class="properties-column" :class="{ 'is-collapsed': propertiesCollapsed || focused }" :aria-hidden="propertiesCollapsed || focused || undefined" :inert="propertiesCollapsed || focused || undefined"><div class="properties-column-inner"><ArticleProperties ref="inlineProperties" v-model="form" :editable="editable" :disabled-reason="editReason" :chosen="categoryChosen" :save-attempted="saveAttempted" collapsible @collapse="collapseProperties" /></div></div>
+      <button v-if="!focused && (propertiesCollapsed || narrowProperties)" ref="propertiesRail" type="button" class="properties-rail" aria-label="展开文章属性" :aria-controls="!narrowProperties ? propertiesPanelId : undefined" :aria-expanded="propertiesDrawerOpen" @click="openProperties()"><span aria-hidden="true">›</span><span>文章属性</span></button>
       <div class="editor-preview">
         <SplitPane :mode="splitMode" @update:mode="changeSplitMode" compact storage-key="fire-admin:split:content" :default-ratio=".64" :min-start="440" :min-end="360" :breakpoint="0" collapsible>
           <template #start>
@@ -200,7 +199,6 @@ defineExpose({ canLeave })
         </SplitPane>
       </div>
     </div>
-    <FixedTwoYiyiTest v-if="fixedTest" ref="fixedSend" :article="current" :eligible="!sendReason && !busy && !isVerifying" :eligible-reason="busy ? '正在处理文章，请稍候' : isVerifying ? '正在核验文章，请稍候' : sendReason" />
     <ManualYiyiSend v-if="permissions.includes('fire.content.send')" ref="manualSend" :key="current ? current.id + ':' + current.publicationVersion : 'task-history'" :article="current" :can-send="permissions.includes('fire.content.send')" :show-trigger="false" />
     <el-drawer v-model="listOpen" title="内容列表" direction="ltr" size="min(320px, 100vw)" append-to-body><ArticleList v-model:filter="filter" :items="visibleItems" :current-id="current?.id" :busy="busy" :loading="listLoading" :error="listError" :has-more="listHasMore" @select="chooseArticle" @refresh="load()" @load-more="load(true)" /></el-drawer>
     <el-drawer v-if="narrowProperties" v-model="propertiesDrawerOpen" title="文章属性" direction="ltr" size="min(320px, 100vw)" append-to-body @opened="drawerOpened"><ArticleProperties ref="drawerProperties" v-model="form" :editable="editable" :disabled-reason="editReason" :chosen="categoryChosen" :save-attempted="saveAttempted" /><template #footer><el-button @click="propertiesDrawerOpen = false">返回正文</el-button></template></el-drawer>
@@ -215,8 +213,10 @@ defineExpose({ canLeave })
 .page-header h1{margin:0;font-size:18px;line-height:28px}
 .content-workspace>:deep(.article-links){flex:none;max-height:210px;overflow:auto;margin-bottom:8px}
 .content-main{flex:1;min-height:0;min-width:0;display:flex;gap:12px}
-.properties-column{width:280px;flex:none;min-height:0}
-.properties-rail{width:36px;flex:none;display:flex;align-items:center;flex-direction:column;gap:16px;padding:14px 6px;border:1px solid var(--fs-border);border-radius:8px;background:var(--fs-surface-sunken);color:var(--fs-text-2);cursor:pointer}
+.properties-column{width:280px;flex:none;min-height:0;overflow:hidden;transition:width var(--fs-motion-slow) var(--fs-motion-ease),opacity var(--fs-motion-fast) ease,margin-right var(--fs-motion-slow) var(--fs-motion-ease)}
+.properties-column-inner{width:280px;height:100%;min-height:0}
+.properties-column.is-collapsed{width:0;opacity:0;margin-right:-12px;pointer-events:none}
+.properties-rail{width:44px;flex:none;display:flex;align-items:center;flex-direction:column;gap:16px;padding:14px 6px;border:1px solid var(--fs-border);border-radius:8px;background:var(--fs-surface-sunken);color:var(--fs-text-2);cursor:pointer}
 .properties-rail>span:last-child{writing-mode:vertical-rl;letter-spacing:4px;font-size:13px}
 .properties-rail:hover{color:var(--fs-primary);background:var(--fs-primary-soft)}
 .editor-preview{flex:1;min-height:0;min-width:0}
@@ -242,6 +242,6 @@ defineExpose({ canLeave })
 .schedule-label{display:flex;flex-direction:column;gap:12px}
 .schedule-label input{width:100%;max-width:100%}
 @media(max-width:1100px){.content-workspace>.page-header{align-items:flex-start}.page-header>.workbench-actions{margin-left:auto}}
-@media(max-width:700px){.page-header h1{font-size:17px}.content-workspace>.page-header{gap:6px}.content-heading{gap:8px}.content-main{gap:8px}.properties-rail{width:28px;padding:12px 4px}.body-workspace :deep(.tiptap){padding:14px 16px}.editor-notice{margin:8px}.content-main :deep(.workspace-split){height:100%;min-height:0}.category-gate{padding:16px}}
+@media(max-width:700px){.page-header h1{font-size:17px}.content-workspace>.page-header{gap:6px}.content-heading{gap:8px}.content-main{gap:8px}.properties-rail{width:44px;padding:12px 4px}.body-workspace :deep(.tiptap){padding:14px 16px}.editor-notice{margin:8px}.content-main :deep(.workspace-split){height:100%;min-height:0}.category-gate{padding:16px}}
 @media(max-width:700px) and (max-height:650px){.content-workspace{min-height:500px}}
 </style>

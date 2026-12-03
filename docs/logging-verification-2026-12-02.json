@@ -1,0 +1,88 @@
+{
+  "date": "2026-12-02",
+  "timezone": "Asia/Shanghai",
+  "scope": "fire-service logging and host fire-specific diagnostics",
+  "design": "docs/logging-design-2026-12-02.md",
+  "backend": {
+    "fullRegression": "passed",
+    "newAuditTests": 5,
+    "newRequestLogTests": 6,
+    "databaseMigrationRequired": false
+  },
+  "admin": {
+    "fullTestFiles": 19,
+    "fullTestsPassed": 152,
+    "finalTypeBoundaryRetestPassed": 10,
+    "typecheck": "passed",
+    "productionBuild": "passed",
+    "topTabsRetained": 5
+  },
+  "miniprogram": {
+    "independentRegression": "passed",
+    "hostFireRegression": "passed",
+    "devicePreviewBranchPreserved": true,
+    "uploaded": false,
+    "physicalDeviceVerified": false
+  },
+  "browser": {
+    "isolated": true,
+    "productionDataAccessed": false,
+    "checks": [
+      {
+        "name": "real-save-publish-withdraw",
+        "passed": true
+      },
+      {
+        "name": "runtime-audit-visible-filtered-without-new-top-tab",
+        "passed": true
+      },
+      {
+        "name": "failed-request-id-correlates-with-redacted-request-file",
+        "passed": true
+      }
+    ],
+    "errors": [],
+    "passed": true
+  },
+  "runtime": {
+    "labBackendRestarted": true,
+    "labOrigin": "<private-lan-test-origin>",
+    "oldLoopbackBackendReloaded": false,
+    "originalDatabaseArticleCount": 11,
+    "originalDatabaseMigration": "0008_weather_content",
+    "peerDeviceVerified": false,
+    "firewallChangedByThisTask": false
+  },
+  "security": {
+    "noRequestBodiesOrSecretsLogged": true,
+    "organizationAndPermissionScopedAudit": true,
+    "auditMutationEndpoint": false,
+    "shareTicketInRepository": false
+  },
+  "git": {
+    "committed": false,
+    "pushed": false
+  },
+  "selfEvaluation": {
+    "accuracy": {
+      "score": 4,
+      "evidence": "All recorded claims have local proving commands; no physical device verification."
+    },
+    "completeness": {
+      "score": 4,
+      "evidence": "Audit UI and diagnostics delivered; external log aggregation and retention policy intentionally deferred."
+    },
+    "clarity": {
+      "score": 4,
+      "evidence": "Three evidence classes and test-session identity limitation documented."
+    },
+    "actionability": {
+      "score": 4,
+      "evidence": "Running lab updated; users must reopen their private share link after backend restart."
+    },
+    "conciseness": {
+      "score": 4,
+      "evidence": "Reuse audit table and existing top tab; no new dependencies or migrations."
+    }
+  }
+}

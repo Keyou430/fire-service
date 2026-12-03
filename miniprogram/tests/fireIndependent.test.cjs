@@ -10,7 +10,7 @@ function harness() {
   const config = { baseURL: 'https://business.test', fire: { baseURL: 'https://fire.test' } };
   const wx = { getStorageSync: () => token, request: req => requests.push(req), previewImage: req => requests.push(req) };
   const module = { exports: {} };
-  vm.runInNewContext(read('utils/fireApi.js'), { module, require: () => ({ Config: config }), wx });
+  vm.runInNewContext(read('utils/fireApi.js'), { module, require: name => name.endsWith('fireLog.js') ? { writeFireLog() {} } : ({ Config: config }), wx });
   const api = module.exports;
   function page(name, injected = api) {
     let definition;

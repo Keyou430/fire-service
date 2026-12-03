@@ -60,3 +60,10 @@
   --fs-shadow-2: 0 4px 12px rgba(43,42,40,.08);
   --fs-shadow-3: 0 12px 32px rgba(43,42,40,.12);
 }
+
+:root {
+  --fs-motion-fast: 120ms;
+  --fs-motion-base: 180ms;
+  --fs-motion-slow: 220ms;
+  --fs-motion-ease: cubic-bezier(.2, 0, 0, 1);
+}

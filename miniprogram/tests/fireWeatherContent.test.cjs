@@ -10,7 +10,7 @@ function apiHarness() {
   const requests = [];
   const module = { exports: {} };
   const wx = { getStorageSync: () => 'business-token', request: value => requests.push(value) };
-  vm.runInNewContext(read('utils/fireApi.js'), { module, wx, require: () => ({ Config: { fire: { baseURL: 'https://fire.test' } } }) });
+  vm.runInNewContext(read('utils/fireApi.js'), { module, wx, require: name => name.endsWith('fireLog.js') ? { writeFireLog() {} } : ({ Config: { fire: { baseURL: 'https://fire.test' } } }) });
   module.exports.setFireSessionProvider(() => ({ origin: 'https://fire.test', accessToken: 'trusted-fire', expiresAt: new Date(Date.now()+600000).toISOString() }));
   return { api: module.exports, requests };
 }

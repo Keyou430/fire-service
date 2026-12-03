@@ -324,3 +324,27 @@ class ArticleNoticeLink(Base):
     __tablename__ = "article_notice_links"
     article_id: Mapped[str] = mapped_column(ForeignKey("articles.id"), primary_key=True)
     notice_id: Mapped[str] = mapped_column(ForeignKey("articles.id"), primary_key=True)
+
+
+class YiyiPublication(Base):
+    """单文章的上游映射与可恢复同步状态；不保存JWT或Base64媒体。"""
+    __tablename__ = "yiyi_publications"
+    __table_args__ = (UniqueConstraint("organization", "article_id", "origin"),
+                      UniqueConstraint("organization", "origin", "content_id"))
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)
+    organization: Mapped[str] = mapped_column(String(128))
+    article_id: Mapped[str] = mapped_column(ForeignKey("articles.id"))
+    origin: Mapped[str] = mapped_column(String(512))
+    published_revision: Mapped[int]
+    publication_version: Mapped[int]
+    content_sha256: Mapped[str] = mapped_column(String(64))
+    content_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    draft_revision: Mapped[int | None] = mapped_column(nullable=True)
+    article_revision: Mapped[int | None] = mapped_column(nullable=True)
+    prior_article_revision: Mapped[int | None] = mapped_column(nullable=True)
+    phase: Mapped[str] = mapped_column(String(32), default="new")
+    owner: Mapped[str] = mapped_column(String(32), default="")
+    lease_until: Mapped[int] = mapped_column(default=0)
+    snapshot: Mapped[str] = mapped_column(Text, default="")
+    error_code: Mapped[str] = mapped_column(String(128), default="")
+    updated_at: Mapped[int] = mapped_column(default=now)

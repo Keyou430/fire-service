@@ -18,6 +18,14 @@ server {
         proxy_set_header X-Forwarded-Proto https;
         access_log off;
     }
+    # 核对包含多次上游读写；长于管理页180秒等待，避免代理提前断开。
+    location ~ ^/api/fire/admin/v1/articles/[^/]+/yiyi/previews$ {
+        proxy_read_timeout 190s;
+        proxy_pass http://127.0.0.1:CONFIRMED_PORT;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        access_log off;
+    }
     location /api/fire/ {
         proxy_pass http://127.0.0.1:CONFIRMED_PORT;
         proxy_set_header Host $host;

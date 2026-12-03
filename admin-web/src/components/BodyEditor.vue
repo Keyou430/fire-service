@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import DisabledHint from './common/DisabledHint.vue'
 import { ElButton, ElMessageBox } from 'element-plus'
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { EditorContent, useEditor, Node as TiptapNode, mergeAttributes } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
 import { caseTemplate } from '../caseTemplate'
 import { api, type MediaView } from '../api'
+import { attachmentCount, attachmentLimitMessage, loadArticleContent, singleAttachment } from '../singleAttachment'
 
 const props = defineProps<{ modelValue: string; resetKey?: number; disabled?: boolean; disabledReason?: string; maxImageBytes?: number }>()
 const emit = defineEmits<{ error: [message: string]; preview: [html: string]; change: []; 'cursor-section': [index: number] }>()
@@ -20,7 +21,8 @@ function focusSection(index: number) { let ordinal = -1; editor.value?.state.doc
 async function insertCase() { const instance = editor.value, key = props.resetKey; if (!instance || props.disabled) return; if (!instance.isEmpty) { try { await ElMessageBox.confirm('在光标处插入案例结构模板？', '插入案例结构') } catch { return } } if (!props.disabled && editor.value === instance && props.resetKey === key) instance.chain().focus().insertContent(caseTemplate).run() }
 onMounted(emitPreview)
 onBeforeUnmount(clearPreview)
-const changed = ref(false), uploading = ref(false), linking = ref(false)
+const changed = ref(false), uploading = ref(false), linking = ref(false), attachments = ref(0)
+const uploadReason = computed(() => props.disabled ? props.disabledReason || '当前正文不可编辑，请先进入草稿编辑态' : uploading.value ? '附件正在上传校验，请稍候' : attachments.value ? attachmentLimitMessage : '')
 const Video = TiptapNode.create({
   name: 'video', group: 'block', atom: true, draggable: true,
   addAttributes() { return { src: { default: null } } },
@@ -29,12 +31,13 @@ const Video = TiptapNode.create({
 })
 const editor = useEditor({
   content: props.modelValue, editable: !props.disabled,
-  extensions: [StarterKit.configure({ heading: { levels: [2, 3] }, link: { openOnClick: false, protocols: ['https'] } }), Image, Video],
-  onUpdate: ({ transaction }) => { if (transaction.docChanged) { changed.value = true; emit('change'); schedulePreview(); cursorSection() } },
+  extensions: [StarterKit.configure({ heading: { levels: [2, 3] }, link: { openOnClick: false, protocols: ['https'] } }), Image, Video, singleAttachment(() => emit('error', attachmentLimitMessage))],
+  onUpdate: ({ transaction }) => { if (transaction.docChanged) { attachments.value = attachmentCount(transaction.doc); changed.value = true; emit('change'); schedulePreview(); cursorSection() } },
   onSelectionUpdate: cursorSection,
   editorProps: { attributes: { 'aria-label': '资讯正文', role: 'textbox', 'aria-multiline': 'true' } },
 })
-watch(() => [props.modelValue, props.resetKey] as const, ([value]) => { clearPreview(); editor.value?.commands.setContent(value, { emitUpdate: false }); changed.value = false; lastLength = value.length; emit('preview', value); emit('cursor-section', -1) })
+watch(editor, instance => { attachments.value = instance ? attachmentCount(instance.state.doc) : 0 }, { flush: 'sync' })
+watch(() => [props.modelValue, props.resetKey] as const, ([value]) => { clearPreview(); editor.value?.chain().setMeta(loadArticleContent, true).setContent(value, { emitUpdate: false }).run(); attachments.value = editor.value ? attachmentCount(editor.value.state.doc) : 0; changed.value = false; lastLength = value.length; emit('preview', value); emit('cursor-section', -1) })
 // Serialize once when saving; typing must not rerender the parent article list.
 defineExpose({ getContent: () => editor.value?.getHTML() ?? props.modelValue, hasChanges: () => changed.value, isUploading: () => uploading.value, focusSection, insertCase })
 watch(() => props.disabled, value => editor.value?.setEditable(!value, false))
@@ -68,14 +71,17 @@ async function upload(event: Event, kind: 'image' | 'video' = 'image') {
   const file = element.files?.[0]
   if (!file) return
   const instance = editor.value, key = props.resetKey, video = kind === 'video'
-  if (props.disabled || uploading.value || !instance) return
+  if (props.disabled || uploading.value || !instance) { element.value = ''; return }
+  if (element.files?.length !== 1 || attachmentCount(instance.state.doc)) { emit('error', attachmentLimitMessage); element.value = ''; return }
   const limit = video ? 50 * 1024 * 1024 : props.maxImageBytes || 10 * 1024 * 1024
   if (file.size > limit) { emit('error', (video ? '视频' : '图片') + '不能超过' + limit / (1024 * 1024) + 'MiB'); element.value = ''; return }
   if (video && !/\.mp4$/i.test(file.name)) { emit('error', '请选择MP4视频（H.264/AAC）'); element.value = ''; return }
   const data = new FormData(); data.append('file', file); uploading.value = true
   try {
     const item = await api<MediaView>(video ? '/article-videos' : '/article-media', { method: 'POST', body: data })
-    if (props.disabled || editor.value !== instance || props.resetKey !== key) return
+    if (props.disabled || instance.isDestroyed || editor.value !== instance || props.resetKey !== key) return
+    // 上传期间用户仍可编辑；返回后再次检查，不能覆盖或追加到后来粘贴的附件上。
+    if (attachmentCount(instance.state.doc)) { emit('error', attachmentLimitMessage); return }
     if (video) instance.chain().focus().insertContent({ type: 'video', attrs: { src: item.previewUrl } }).run()
     else instance.chain().focus().setImage({ src: item.previewUrl }).run()
   }
@@ -96,11 +102,12 @@ async function upload(event: Event, kind: 'image' | 'video' = 'image') {
       <DisabledHint :reason="(disabled) ? (disabledReason || '当前正文不可编辑，请先进入草稿编辑态') : ''"><el-button text :disabled="disabled" :class="{ 'is-active': editor?.isActive('blockquote') }" :aria-pressed="!!editor?.isActive('blockquote')" @click="editor?.chain().focus().toggleBlockquote().run()">引用</el-button></DisabledHint>
       <DisabledHint :reason="disabled ? (disabledReason || '当前正文不可编辑，请先进入草稿编辑态') : linking ? '请先完成或取消链接编辑' : ''"><el-button text :disabled="disabled || linking" @click="link">链接</el-button></DisabledHint>
       <DisabledHint help="按事故经过、隐患剖析、警示总结组织正文" :reason="(disabled) ? (disabledReason || '当前正文不可编辑，请先进入草稿编辑态') : ''"><el-button text :disabled="disabled" @click="insertCase">插入案例结构</el-button></DisabledHint>
-      <DisabledHint :reason="(disabled || uploading) ? (uploading ? '图片正在上传并校验，请等待完成' : disabledReason || '当前正文不可编辑，请先进入草稿编辑态') : ''"><label class="upload-label">{{ uploading ? '上传校验中…' : '上传图片' }}<input aria-label="上传正文图片" type="file" accept="image/png,image/jpeg" :disabled="disabled || uploading" @change="upload($event)"></label></DisabledHint>
-      <DisabledHint help="MP4：H.264视频、可选AAC音频，50MiB以内、最长30分钟" :reason="disabled || uploading ? (uploading ? '媒体正在上传校验，请稍候' : disabledReason || '当前正文不可编辑') : ''"><label class="upload-label">{{ uploading ? '上传校验中…' : '上传视频' }}<input aria-label="上传正文视频" type="file" accept="video/mp4,.mp4" :disabled="disabled || uploading" @change="upload($event, 'video')"></label></DisabledHint>
+      <DisabledHint help="正文最多一个附件，图片和视频二选一" :reason="uploadReason"><label class="upload-label" :class="{ 'is-disabled': !!uploadReason }">{{ uploading ? '上传校验中…' : '上传图片' }}<input aria-label="上传正文图片" type="file" accept="image/png,image/jpeg" :disabled="!!uploadReason" @change="upload($event)"></label></DisabledHint>
+      <DisabledHint help="正文最多一个附件；MP4：H.264视频、可选AAC音频，50MiB以内、最长30分钟" :reason="uploadReason"><label class="upload-label" :class="{ 'is-disabled': !!uploadReason }">{{ uploading ? '上传校验中…' : '上传视频' }}<input aria-label="上传正文视频" type="file" accept="video/mp4,.mp4" :disabled="!!uploadReason" @change="upload($event, 'video')"></label></DisabledHint>
     </div>
+    <p class="attachment-hint" role="status" aria-live="polite">{{ attachments > 1 ? '历史正文含多个附件，请删减至一个后保存、发布或发送；不会自动删除' : attachments ? '已添加一个附件；如需更换，请先选中并删除已有图片或视频' : '最多一个附件：图片或视频二选一；不上传则仅发送文本' }}</p>
     <EditorContent :editor="editor" class="editor-document" />
   </section>
 </template>
 
-<style scoped>.editor-document{flex:1;min-height:0;overflow:hidden}</style>
+<style scoped>.attachment-hint{margin:4px 12px 8px;font-size:12px;color:var(--fs-text-3)}.upload-label.is-disabled{opacity:.5;cursor:not-allowed}.editor-document{flex:1;min-height:0;overflow:hidden}</style>

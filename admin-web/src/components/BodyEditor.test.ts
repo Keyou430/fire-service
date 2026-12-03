@@ -6,6 +6,7 @@ const mediaApi = vi.hoisted(() => vi.fn())
 vi.mock('../api', () => ({ api: mediaApi }))
 vi.mock('element-plus', async importOriginal => { const actual = await importOriginal<typeof import('element-plus')>(); return { ...actual, ElMessageBox: messageBoxes } })
 import BodyEditor from './BodyEditor.vue'
+import type { Editor } from '@tiptap/vue-3'
 type EditorApi = { insertCase(): Promise<void>; getContent(): string; isUploading(): boolean }
 let app: ReturnType<typeof createApp>, host: HTMLDivElement, previews: string[], errors: string[]
 let editorState: { modelValue: string; resetKey: number; disabled: boolean }
@@ -97,5 +98,104 @@ describe('article video uploads', () => {
   it('preserves saved video nodes when opening existing content', async () => {
     const editor = await mount('<p>视频</p><video src="/api/fire/media/' + uploaded.id + '" controls></video>')
     expect(editor.getContent()).toContain('<video'); expect(editor.getContent()).toContain('/api/fire/media/' + uploaded.id)
+  })
+})
+
+
+describe('single image or video attachment', () => {
+  // jsdom未提供ClipboardEvent；仅补齐测试环境，真实浏览器仍使用原生粘贴事件。
+  beforeEach(() => { vi.stubGlobal('ClipboardEvent', class extends Event {}) })
+  const image = '<img src="/api/fire/media/' + 'a'.repeat(32) + '">'
+  const video = '<video src="/api/fire/media/' + 'b'.repeat(32) + '"></video>'
+  const uploaded = { id: 'c'.repeat(32), previewUrl: '/api/fire/admin/v1/article-media/' + 'c'.repeat(32), width: 320, height: 180 }
+  const input = (kind: string) => host.querySelector<HTMLInputElement>('[aria-label="上传正文' + kind + '"]')!
+  const instance = () => (host.querySelector('.tiptap') as HTMLElement & { editor: Editor }).editor
+  async function select(kind: string, files: File[]) {
+    Object.defineProperty(input(kind), 'files', { configurable: true, value: files })
+    input(kind).dispatchEvent(new Event('change', { bubbles: true })); await nextTick(); await nextTick()
+  }
+  const imageFile = () => new File(['image'], 'one.png', { type: 'image/png' })
+  const videoFile = () => new File(['video'], 'one.mp4', { type: 'video/mp4' })
+
+  it('uploads one image and disables both upload entries', async () => {
+    mediaApi.mockResolvedValue(uploaded)
+    const editor = await mount('<p>正文</p>'); await select('图片', [imageFile()])
+    expect(mediaApi.mock.calls[0]?.[0]).toBe('/article-media')
+    expect(editor.getContent().match(/<img/g)).toHaveLength(1)
+    expect(input('图片').disabled).toBe(true); expect(input('视频').disabled).toBe(true)
+    expect(host.textContent).toContain('如需更换，请先选中并删除')
+  })
+  it.each([['图片', image], ['视频', video]])('locks both entries for an existing %s and rejects a forged change event', async (_kind, html) => {
+    const editor = await mount('<p>已存正文</p>' + html), original = editor.getContent()
+    expect(input('图片').disabled).toBe(true); expect(input('视频').disabled).toBe(true)
+    await select('视频', [videoFile()])
+    expect(mediaApi).not.toHaveBeenCalled(); expect(editor.getContent()).toBe(original)
+    expect(errors.at(-1)).toContain('最多一个附件')
+  })
+  it('rejects a forged multiple-file selection without sending a request', async () => {
+    const editor = await mount(); await select('图片', [imageFile(), imageFile()])
+    expect(mediaApi).not.toHaveBeenCalled(); expect(editor.getContent()).not.toContain('<img')
+    expect(errors).toHaveLength(1)
+  })
+  it('locks both upload entries during upload and prevents a concurrent request', async () => {
+    let finish!: (value: typeof uploaded) => void
+    mediaApi.mockReturnValue(new Promise(resolve => { finish = resolve }))
+    const editor = await mount(); await select('图片', [imageFile()])
+    expect(input('图片').disabled).toBe(true); expect(input('视频').disabled).toBe(true)
+    await select('视频', [videoFile()]); expect(mediaApi).toHaveBeenCalledTimes(1)
+    finish(uploaded); await nextTick(); await nextTick()
+    expect(editor.getContent()).toContain('<img'); expect(editor.isUploading()).toBe(false)
+  })
+  it('does not append a pending upload after an attachment was pasted', async () => {
+    let finish!: (value: typeof uploaded) => void
+    mediaApi.mockReturnValue(new Promise(resolve => { finish = resolve }))
+    const editor = await mount(); await select('视频', [videoFile()])
+    instance().view.pasteHTML(image); await nextTick()
+    finish(uploaded); await nextTick(); await nextTick()
+    expect(editor.getContent().match(/<img/g)).toHaveLength(1); expect(editor.getContent()).not.toContain('<video')
+    expect(errors.at(-1)).toContain('最多一个附件')
+  })
+  it('allows replacing a deleted image with one video', async () => {
+    mediaApi.mockResolvedValue(uploaded)
+    const editor = await mount('<p>正文</p>' + image)
+    instance().commands.selectAll(); instance().commands.deleteSelection(); await nextTick()
+    expect(input('图片').disabled).toBe(false); expect(input('视频').disabled).toBe(false)
+    await select('视频', [videoFile()])
+    expect(editor.getContent()).not.toContain('<img'); expect(editor.getContent().match(/<video/g)).toHaveLength(1)
+    instance().commands.undo(); await nextTick()
+    expect(editor.getContent()).not.toContain('<video')
+    instance().commands.redo(); await nextTick()
+    expect(editor.getContent().match(/<video/g)).toHaveLength(1)
+  })
+  it.each([image + image, image + video])('rejects multiple pasted nodes including duplicate media', async html => {
+    const editor = await mount('<p>保留正文</p>'), original = editor.getContent()
+    instance().view.pasteHTML(html); await nextTick()
+    expect(editor.getContent()).toBe(original); expect(errors.at(-1)).toContain('最多一个附件')
+  })
+  it('allows one pasted attachment but blocks another attachment or a drop transaction', async () => {
+    const editor = await mount('<p>正文</p>')
+    instance().view.pasteHTML(image); await nextTick(); const original = editor.getContent()
+    instance().view.pasteHTML(video); await nextTick()
+    const dropped = instance().schema.nodes.video!.create({ src: '/api/fire/media/' + 'd'.repeat(32) })
+    instance().view.dispatch(instance().state.tr.insert(instance().state.doc.content.size, dropped).setMeta('uiEvent', 'drop')); await nextTick()
+    expect(editor.getContent()).toBe(original); expect(errors).toHaveLength(2)
+  })
+  it('preserves historical attachments, permits removal, and blocks undo restoring multiple nodes', async () => {
+    const editor = await mount('<p>历史正文</p>' + image + image)
+    expect(editor.getContent().match(/<img/g)).toHaveLength(2); expect(host.textContent).toContain('历史正文含多个附件')
+    instance().commands.insertContent('整理历史文字'); await nextTick()
+    expect(editor.getContent()).toContain('整理历史文字'); expect(errors).toEqual([])
+    const doc = instance().state.doc; let last = 0
+    doc.descendants((node, position) => { if (node.type.name === 'image') last = position })
+    instance().view.dispatch(instance().state.tr.delete(last, last + 1)); await nextTick()
+    expect(editor.getContent().match(/<img/g)).toHaveLength(1)
+    instance().commands.undo(); await nextTick()
+    expect(editor.getContent().match(/<img/g)).toHaveLength(1); expect(errors.at(-1)).toContain('最多一个附件')
+  })
+  it('loads historical multi-attachment content on article change without silently deleting it', async () => {
+    const editor = await mount('<p>另一篇</p>')
+    editorState.modelValue = '<p>历史正文</p>' + image + video; editorState.resetKey++; await nextTick()
+    expect(editor.getContent()).toContain('<img'); expect(editor.getContent()).toContain('<video')
+    expect(host.textContent).toContain('历史正文含多个附件'); expect(errors).toEqual([])
   })
 })

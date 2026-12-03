@@ -1,5 +1,7 @@
 # 消防安全专区交接与数管系统接入说明
 
+> 2026-12-03 接入契约及当前验收边界请优先参考 [数管接入契约核对](shuguan-integration-2026-12-03.md)；本文保留历史交接背景。
+
 > 2026-12-02 公开仓库整理补充：代码已按独立目录整理，小程序只交付消防分包和接入片段。下文 2026-12-01 状态保留原日期；未公开的本机证据不作为仓库附件。
 
 - 日期：2026-12-01（北京时间）
@@ -11,7 +13,7 @@
 ## 1. 先看结论
 
 - 采用“数管环境内独立运行的消防模块”：消防管理前端、后端 API、调度 worker 和内容库独立维护；数管提供入口、可信身份及权威权限，不要求把消防页面迁入数管源码。
-- 已有内容编辑、发布及预约、图纸版本、受控图片/MP4、天气配置及预警转资讯草稿、关联固定宣导等实现和本地验证。当前数据库迁移目标为 `0008_weather_content`。
+- 已有内容编辑、发布及预约、图纸版本、受控图片/MP4、天气配置及预警转资讯草稿、关联固定宣导等实现和本地验证。当前数据库迁移目标为 `0009_yiyi_publications`。
 - 正式数管 SSO、白大菜可信消防会话、真实成员目录/指定成员与全员投递、管理员通知提供器仍待对接；目前不能仅改域名或配置就声称接入完成。
 - 内容库是运行数据，不是代码附件。部署代码不会自动携带本机文章、媒体和天气凭据；首次数据迁移需单独确认，后续更新不得用本机数据库覆盖生产数据。
 - 本机测试身份、固定两账号发送、本机 HTTPS 和微信模拟器结果不能代替正式身份、正式渠道及手机验收。
@@ -61,7 +63,7 @@
 | --- | --- | --- |
 | 管理前端 | [admin-web](../admin-web/)；产物 `admin-web/dist` | Vue 3 / Element Plus，生产提供静态产物，不启动 Vite 开发服务 |
 | API 与适配边界 | [backend/app](../backend/app/) | FastAPI / SQLAlchemy，生产默认不提供本地管理员登录 |
-| 迁移 | [backend/migrations](../backend/migrations/) | 当前目标 `0008_weather_content`，代码升级与数据导入不是同一件事 |
+| 迁移 | [backend/migrations](../backend/migrations/) | 当前目标 `0009_yiyi_publications`，代码升级与数据导入不是同一件事 |
 | 独立调度 | [worker.py](../backend/app/worker.py) | 与 API 分进程，使用相同数据目录及提供器配置 |
 | 小程序消防读取 | [fireApi.js](../miniprogram/utils/fireApi.js)、[packageFire](../miniprogram/packageFire/) | 只读专区，可信会话仍待实际接入 |
 | 接口契约 | [openapi.json](openapi.json) | 内部 HTTP 字段、类型、方法及路径的核对入口 |
@@ -278,7 +280,7 @@ current_identity(subject, organization) -> Identity
 
 1. 固定批准的源码/产物及依赖；管理端在 `admin-web` 执行 `pnpm install --frozen-lockfile`、`pnpm build`，后端在 `backend` 用 Python 3.12+ 的独立环境执行 `python -m pip install -r requirements.lock`。→ 构建成功；锁文件一致；目标系统确认 PyAV 19.0.2 可安装并加载。
 2. 通过进程管理器注入 `FIRE_DATA_DIR`、`FIRE_PUBLIC_ORIGIN`；后端不自动加载 `.env`。→ Origin 等于实际消防 Origin、不含 `/admin/`；API/worker 使用同一数据与提供器配置。
-3. 维护窗口停止旧 API/worker，核对未执行/在途任务并完整备份；在 `backend` 执行 `python -m app.cli migrate`。→ 目标为 `0008_weather_content`，旧 worker 不与新结构并行运行。
+3. 维护窗口停止旧 API/worker，核对未执行/在途任务并完整备份；在 `backend` 执行 `python -m app.cli migrate`。→ 目标为 `0009_yiyi_publications`，旧 worker 不与新结构并行运行。
 4. 按确认配置启动 API 与单实例 worker，静态站点提供 `admin-web/dist`，反代 `/api/fire/`、`/auth/`。API 命令形式为 `python -m uvicorn app.main:app --no-access-log --host 127.0.0.1 --port <确认端口>`，worker 为 `python -m app.worker`；占位符不得原样运行。→ 不额外启动 Vite，不影响原数管/白大菜/文书服务。
 5. 运维先对实际 Nginx 配置执行 `nginx -t`，通过后按其流程加载。→ `/admin/` 资源正确；媒体目录不可直访；图片默认上限与 MP4 独立上传限制正确；视频 Range/撤回授权正常。
 6. 在目标网络/主机检查 `GET /healthz`、`GET /readyz`，再按正式身份执行第 12 节门禁。→ 前者只代表存活，后者只核对迁移版本；均不证明 SSO、渠道或内容读取成功。当前模板未将健康路径对外公开，需按运维健康检查方案配置。

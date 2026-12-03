@@ -9,7 +9,7 @@ const root = path.resolve(__dirname, '..');
 function loadApi(config, requests) {
   const module = { exports: {} };
   vm.runInNewContext(fs.readFileSync(path.join(root, 'utils/fireApi.js'), 'utf8'), {
-    module, require: () => ({ Config: config }),
+    module, require: name => name.endsWith('fireLog.js') ? { writeFireLog() {} } : ({ Config: config }),
     wx: { getStorageSync: () => 'business-token', request: options => requests.push(options) },
   });
   return module.exports;

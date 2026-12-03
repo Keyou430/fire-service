@@ -809,6 +809,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/fire/admin/v1/audit-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Audit Logs */
+        get: operations["audit_logs_api_fire_admin_v1_audit_logs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -979,6 +996,28 @@ export interface components {
             /** Recipientsversion */
             recipientsVersion?: string | null;
         };
+        /** AuditPage */
+        AuditPage: {
+            /** Items */
+            items: components["schemas"]["AuditView"][];
+            /** Hasmore */
+            hasMore: boolean;
+            /** Nextcursor */
+            nextCursor?: string | null;
+        };
+        /** AuditView */
+        AuditView: {
+            /** Id */
+            id: string;
+            /** Actor */
+            actor: string;
+            /** Action */
+            action: string;
+            /** Target */
+            target: string;
+            /** Createdat */
+            createdAt: string;
+        };
         /** Body_upload_article_media_api_fire_admin_v1_article_media_post */
         Body_upload_article_media_api_fire_admin_v1_article_media_post: {
             /** File */
@@ -1065,6 +1104,15 @@ export interface components {
              */
             code: number;
             data: components["schemas"]["AttemptPage"];
+        };
+        /** Envelope[AuditPage] */
+        Envelope_AuditPage_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["AuditPage"];
         };
         /** Envelope[DailyNews] */
         Envelope_DailyNews_: {
@@ -1672,6 +1720,17 @@ export interface components {
             available: boolean;
             /** Reason */
             reason: string;
+            /**
+             * Recipientpolicy
+             * @default configured
+             * @enum {string}
+             */
+            recipientPolicy: "configured" | "scoped";
+            /**
+             * Immediateonly
+             * @default true
+             */
+            immediateOnly: boolean;
         };
         /** YiyiConfirmInput */
         YiyiConfirmInput: {
@@ -1717,7 +1776,7 @@ export interface components {
              * Scope
              * @enum {string}
              */
-            scope: "selected" | "all";
+            scope: "selected" | "all" | "configured";
             /** Memberids */
             memberIds?: string[];
             /** Scheduledat */
@@ -1739,17 +1798,25 @@ export interface components {
              * Scope
              * @enum {string}
              */
-            scope: "selected" | "all";
+            scope: "selected" | "all" | "configured";
             /** Scopelabel */
             scopeLabel: string;
             /** Totalcount */
-            totalCount: number;
+            totalCount: number | null;
             /** Eligiblecount */
-            eligibleCount: number;
+            eligibleCount: number | null;
             /** Unboundcount */
-            unboundCount: number;
+            unboundCount: number | null;
             /** Expiresat */
             expiresAt: string;
+            /** Textcodepoints */
+            textCodePoints?: number | null;
+            /** Notificationtext */
+            notificationText?: string | null;
+            /** Attachmenttype */
+            attachmentType?: ("image" | "video") | null;
+            /** Messagecount */
+            messageCount?: number | null;
             /** Scheduledat */
             scheduledAt?: string | null;
         };
@@ -1773,11 +1840,11 @@ export interface components {
             /** Scopelabel */
             scopeLabel: string;
             /** Totalcount */
-            totalCount: number;
+            totalCount: number | null;
             /** Eligiblecount */
-            eligibleCount: number;
+            eligibleCount: number | null;
             /** Unboundcount */
-            unboundCount: number;
+            unboundCount: number | null;
             /**
              * Status
              * @enum {string}
@@ -1797,6 +1864,24 @@ export interface components {
             reason: string;
             /** Createdat */
             createdAt: string;
+            /** Providertaskid */
+            providerTaskId?: string | null;
+            /** Notifyaccounts */
+            notifyAccounts?: string[] | null;
+            /** Notifyok */
+            notifyOk?: string[] | null;
+            /** Notifyfail */
+            notifyFail?: string[] | null;
+            /**
+             * Deliverymaybepartial
+             * @default false
+             */
+            deliveryMayBePartial: boolean;
+            /**
+             * Upstreamqueryavailable
+             * @default false
+             */
+            upstreamQueryAvailable: boolean;
         };
     };
     responses: never;
@@ -3329,6 +3414,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_AttemptPage_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    audit_logs_api_fire_admin_v1_audit_logs_get: {
+        parameters: {
+            query?: {
+                pageSize?: number;
+                cursor?: string | null;
+                action?: string;
+                actor?: string;
+                target?: string;
+                since?: string | null;
+                until?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_AuditPage_"];
                 };
             };
             /** @description Validation Error */

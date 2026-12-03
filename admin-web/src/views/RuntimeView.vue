@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AuditLog from '../components/runtime/AuditLog.vue'
 import DisabledHint from '../components/common/DisabledHint.vue'
 import { onMounted, ref } from 'vue'
 import { ElButton, ElMessage, ElTable, ElTableColumn, ElStatistic } from 'element-plus'
@@ -24,6 +25,7 @@ onMounted(load)
     <h3>本单位发布任务</h3><div class="metric-grid"><el-statistic v-for="(count,key) in runtime?.publicationCounts" :key="key" :title="({ scheduled: '待发布', published: '已发布', cancelled: '已取消', blocked: '待核查' } as Record<string,string>)[key] || key" :value="count" /></div><h3>本单位管理员通知</h3><div class="metric-grid"><el-statistic v-for="(count,key) in runtime?.notificationCounts" :key="key" :title="deliveryLabels[key] || key" :value="count" /></div>
     <p v-if="runtime?.weather">天气实况 {{ runtime.weather.observationStatus }}，预警采集 {{ runtime.weather.alertsStatus }}；最近尝试 {{ dateText(runtime.weather.lastAttemptAt) }}。异常：{{ runtime.weather.observationError || runtime.weather.alertsError || '—' }}</p>
   </section>
+  <AuditLog />
   <section v-if="permissions.includes('fire.weather.review')" class="panel"><h2>管理员通知记录</h2><p class="muted">按最新200条展示；此记录用于核查投递，管理员是否在数管实际看到通知须另行验收。失败和未知不会自动重发。</p><el-table :data="notifications"><el-table-column prop="alertId" label="预警编号"/><el-table-column prop="alertRevision" label="预警版本" width="100"/><el-table-column label="状态"><template #default="{row}"><StatusTag :status="row.status" :label="deliveryLabels[row.status] || row.status" /><small class="block muted">{{ deliveryReason(row.reason) }}</small></template></el-table-column><el-table-column label="建立时间"><template #default="{row}">{{ dateText(row.createdAt) }}</template></el-table-column><el-table-column label="核查"><template #default="{row}"><el-button size="small" @click="detail(row.id)">投递详情</el-button></template></el-table-column></el-table></section>
   <section v-if="selected" class="panel"><h2>通知投递详情</h2><p class="muted">{{ selected }} · {{ attempts.length ? '以下为渠道提交尝试' : '尚无出站尝试' }}</p><el-table :data="attempts"><el-table-column prop="attemptNo" label="尝试"/><el-table-column label="状态"><template #default="{row}"><StatusTag :status="row.status" :label="deliveryLabels[row.status] || row.status" /></template></el-table-column><el-table-column prop="recipientCount" label="管理员数"/><el-table-column prop="recipientsVersion" label="接收范围版本"/><el-table-column prop="providerMessageId" label="渠道回执编号"/><el-table-column label="提交时间"><template #default="{row}">{{ dateText(row.startedAt) }}</template></el-table-column></el-table></section>
 </template>

@@ -1,0 +1,68 @@
+{
+  "version": "2026.12.03-yiyi.1",
+  "date": "2026-12-03",
+  "timezone": "Asia/Shanghai",
+  "referenceContract": "docs/contracts/yiyi-notification-2026-12-02.md",
+  "referenceSha256": "53e18f7c501fcd685197fe2b666c5fca7d8c4b1d5cbc1a32b8b444e41640d5ea",
+  "precedence": "opening latest rules override the older section 3",
+  "backend": {
+    "passed": 403,
+    "errors": 0,
+    "failed": 0,
+    "skipped": 0,
+    "database": "fresh isolated temporary directories on D drive"
+  },
+  "admin": {
+    "testFiles": 20,
+    "passed": 182,
+    "typecheck": "passed",
+    "build": "passed"
+  },
+  "miniprogram": {
+    "passed": 135,
+    "skipped": 0,
+    "nativeWxml": true
+  },
+  "browser": {
+    "configuredSendContract": "passed",
+    "exactPreviewAndConfirmationBodies": true,
+    "upstreamNetworkRequests": 0,
+    "fixtureOnlyPosts": 2,
+    "partialReceiptAndLocalQuery": "passed",
+    "topNavigationInteractionChecks": 10
+  },
+  "contract": {
+    "openapiMatches": true,
+    "dbMigrationHead": "0008_weather_content",
+    "newMigrationRequired": false
+  },
+  "review": {
+    "delegatedScopes": "HTTP client and four bounded UI/test files",
+    "mainReview": "accepted after revision/id/path validation improvements and legacy-receipt wording protection",
+    "firstAdminFailure": "button-absence assertion also matched explanatory text; corrected to inspect controls, no feature assertion removed"
+  },
+  "configuration": {
+    "secretSource": "FIRE_YIYI_TOKEN process environment only; excluded from Settings repr",
+    "bindingSource": "FIRE_YIYI_CONFIG_FILE, with no token/tokenFile fields",
+    "productionIdentityUnchanged": true
+  },
+  "limitations": [
+    "Actual upstream origin/JWT and approved published-content bindings are not configured by this task",
+    "No documented upstream create or task-query protocol; neither is guessed",
+    "Real COS conversion, notification order/presentation and WeChat delivery need provider-environment acceptance",
+    "Legacy isolated helpers remain historical and are not enabled in the current UI"
+  ],
+  "notPerformed": [
+    "real notification delivery",
+    "production database modification",
+    "service startup/reload",
+    "firewall changes",
+    "commit/push",
+    "mini-program publication"
+  ],
+  "knownWarnings": [
+    "Existing Starlette/httpx deprecation",
+    "Existing linkify initialization notices",
+    "ContentView build chunk remains above 500 kB"
+  ]
+}

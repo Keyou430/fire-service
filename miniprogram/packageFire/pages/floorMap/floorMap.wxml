@@ -6,7 +6,7 @@
   </view>
   <view class="fire-panel fire-state" wx:if="{{status !== 'ready'}}">
     <van-icon name="photo-o" size="44px" color="#b0bbca" />
-    <text class="fire-state-title">{{status === 'loading' ? '正在加载图纸' : status === 'login' ? '登录后查看图纸' : status === 'empty' || status === 'pending' ? '图纸准备中' : '图纸暂不可用'}}</text>
+    <text class="fire-state-title">{{status === 'loading' ? '正在加载图纸' : status === 'preview' ? '需要重新扫码预览' : status === 'login' ? '登录后查看图纸' : status === 'empty' || status === 'pending' ? '图纸准备中' : '图纸暂不可用'}}</text>
     <text class="fire-state-message">{{message}}</text>
     <button wx:if="{{status === 'login'}}" class="fire-button" bindtap="login" hover-class="fire-button--pressed">登录查看</button>
     <button wx:if="{{status === 'error'}}" class="fire-button" bindtap="loadMap" hover-class="fire-button--pressed">重新加载</button>

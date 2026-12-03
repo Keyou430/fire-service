@@ -36,6 +36,8 @@ def sanitize(db, organization, html):
         attributes={"a": {"href", "title"}, "img": {"src", "alt", "title"}, "video": {"src"}},
         url_schemes={"https"}, link_rel="noopener noreferrer")
     clean = re.sub(r"<video\b", '<video controls preload="metadata" playsinline', clean)
+    from .yiyi_content import validate_single_attachment
+    validate_single_attachment(clean)
     parser = MediaParser()
     parser.feed(clean)
     for media_id in parser.ids:
@@ -103,11 +105,15 @@ def require_media(db, settings, item, revision):
     version = db.get(m.ArticleRevision, (item.id, revision))
     if not version or not version.title.strip() or not version.content.strip():
         raise DomainError(422, "invalid_publication", "请先保存完整标题与正文")
+    from .yiyi_content import validate_notification
+    validate_notification(version.title, version.content)
     for media_id in json.loads(version.media_ids):
         media = db.get(m.Media, media_id)
         if (not media or media.organization != item.organization or media.purpose != "article"
                 or not (settings.media_dir / media.storage_key).is_file()):
             raise DomainError(409, "publication_media_unavailable", "正文媒体不可用，请核查后重新发布")
+        if media.media_type == "image/png" and (settings.media_dir / media.storage_key).stat().st_size > 5 * 1024 * 1024:
+            raise DomainError(422, "yiyi_image_too_large", "最新接口要求正文图片不超过5MB，请重新上传压缩后的图片")
 
 
 def check_version(item, data):

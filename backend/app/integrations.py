@@ -56,8 +56,8 @@ class MissingNotifications:
 
 
 def missing_manual_yiyi():
-    from .yiyi_provider import MissingManualYiyi
-    return MissingManualYiyi()
+    from .yiyi_fixed import MissingConfiguredYiyi
+    return MissingConfiguredYiyi()
 
 
 @dataclass
@@ -83,4 +83,5 @@ def weather_for(providers, db, organization):
 
 def configured_providers(settings):
     from .weather_settings import ManagedWeather
-    return Providers(weather=ManagedWeather(settings))
+    from .yiyi_fixed import configured_yiyi
+    return Providers(weather=ManagedWeather(settings), manual_yiyi=configured_yiyi(settings))

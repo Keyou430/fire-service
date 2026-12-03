@@ -10,7 +10,7 @@
   <text wx:if="{{queryKeyword}}" class="fire-note">标题查询：{{queryKeyword}}</text>
   <view class="fire-section fire-panel fire-state" wx:if="{{status !== 'ready'}}">
     <van-icon name="newspaper-o" size="40px" color="#b0bbca" />
-    <text class="fire-state-title">{{status === 'loading' ? '正在加载资讯' : status === 'empty' ? (queryKeyword ? '未找到匹配的资讯' : '暂无已发布资讯') : status === 'pending' ? '消防资讯准备中' : status === 'login' ? '登录后查看消防资讯' : '暂时无法查看资讯'}}</text>
+    <text class="fire-state-title">{{status === 'loading' ? '正在加载资讯' : status === 'empty' ? (queryKeyword ? '未找到匹配的资讯' : '暂无已发布资讯') : status === 'pending' ? '消防资讯准备中' : status === 'preview' ? '需要重新扫码预览' : status === 'login' ? '登录后查看消防资讯' : '暂时无法查看资讯'}}</text>
     <text class="fire-state-message">{{status === 'empty' ? (queryKeyword ? '请更换标题关键词后重试' : '发布后的消防资讯将在这里汇总') : message}}</text>
     <button wx:if="{{status === 'login'}}" class="fire-button" bindtap="login" hover-class="fire-button--pressed">登录查看</button>
     <button wx:if="{{status === 'error'}}" class="fire-button" bindtap="reloadNews" hover-class="fire-button--pressed">重新加载</button>
