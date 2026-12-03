@@ -66,7 +66,7 @@ it('uses only configured recipients and sends the exact preview and confirmation
   expect(host.textContent).not.toContain('指定成员')
   expect(host.textContent).not.toContain('全部人员')
   expect(host.textContent).not.toContain('确认预约')
-  expect(host.textContent).toContain('固定发送两条消息：第1条为整理后的文字，第2条为唯一附件（图片或视频二选一）')
+  expect(host.textContent).toContain('无附件时发送一条完整文字；有附件时发送两条消息')
   expect(host.textContent).toContain('不自动拆分')
   expect(host.textContent).toContain('1000 个 Unicode 码点')
   const confirm = button('确认立即发送')
@@ -363,20 +363,26 @@ it('shows no invented notification for legacy previews', async () => {
   expect(apiMock.mock.calls.some(([path]) => path.endsWith('/confirm'))).toBe(false)
 })
 
-it('blocks confirmation when the server reports no attachment', async () => {
+it('allows explicit confirmation of one text message without an attachment', async () => {
   apiMock.mockImplementation(async (path: string) => path.endsWith('/previews')
-    ? { ...preview, notificationText: '服务端文字', attachmentType: null, messageCount: null }
+    ? { ...preview, notificationText: '服务端纯文字', attachmentType: null, messageCount: 1 }
     : defaultApi(path))
   await openPreview()
-  expect(host.textContent).toContain('无附件，请补齐后重新核对')
-  expect(button('确认立即发送').disabled).toBe(true)
+  expect(host.textContent).toContain('无附件，仅发送文字')
+  expect(host.textContent).toContain('消息条数：1')
+  expect(button('确认立即发送').disabled).toBe(false)
   expect(apiMock.mock.calls.some(([path]) => path.endsWith('/confirm'))).toBe(false)
+  button('确认立即发送').click(); await flush()
+  expect(apiMock.mock.calls.filter(([path]) => path.endsWith('/confirm'))).toHaveLength(1)
 })
 
 
 it.each([
   ['missing message count', { messageCount: undefined }],
   ['three messages', { messageCount: 3 }],
+  ['one message with an image', { messageCount: 1 }],
+  ['two messages without an attachment', { attachmentType: null, messageCount: 2 }],
+  ['unknown count without an attachment', { attachmentType: null, messageCount: null }],
   ['missing attachment type', { attachmentType: undefined }],
   ['invalid attachment type', { attachmentType: 'other' }],
   ['missing notification text', { notificationText: undefined }],

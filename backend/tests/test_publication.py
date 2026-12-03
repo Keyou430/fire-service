@@ -184,3 +184,74 @@ def test_publication_permission_and_cross_organization_are_enforced(app, client,
 
 def test_video_is_not_enabled_in_this_delivery(client):
     assert client.post("/api/fire/admin/v1/article-media", files={"file": ("movie.mp4", b"not an image", "video/mp4")}).status_code == 422
+
+
+@pytest.mark.parametrize("kind", ["news", "notice"])
+@pytest.mark.parametrize("action", ["publish", "schedule"])
+@pytest.mark.parametrize("body", [
+    "<p></p>", "<p><br></p>", "<p>&nbsp;&#x20;</p>", "<p> \n\t </p>",
+    "<p>\u200b\ufeff\u2060</p>", "<p>\u200c \u200d</p>", "<ul><li><p></p></li></ul>",
+])
+def test_blank_body_cannot_be_published_or_scheduled(app, client, clock, kind, action, body):
+    response = client.post("/api/fire/admin/v1/articles", json={"title": "空正文回归", "content": body, "kind": kind})
+    assert response.status_code == 200, response.text
+    article = response.json()["data"]
+    response = transition(client, article, action, **({"scheduledAt": future(clock)} if action == "schedule" else {}))
+    assert response.status_code == 422, response.text
+    assert response.json()["errorKey"] == "invalid_publication"
+    current = client.get("/api/fire/admin/v1/articles/" + article["id"]).json()["data"]
+    assert current["status"] == "draft" and current["scheduledAt"] is None
+    assert current["revision"] == article["revision"] and current["publicationVersion"] == article["publicationVersion"]
+    assert client.get("/api/fire/v1/news/" + article["id"]).status_code == 404
+    with app.state.database() as db:
+        assert db.scalar(select(func.count()).select_from(m.PublicationJob)) == 0
+
+
+@pytest.mark.parametrize("kind", ["news", "notice"])
+def test_legacy_blank_scheduled_content_is_blocked_at_execution(app, client, article, clock, kind):
+    if kind == "notice":
+        response = client.put("/api/fire/admin/v1/articles/" + article["id"], json={
+            "title": article["title"], "content": article["content"], "kind": kind,
+            "revision": article["revision"], "publicationVersion": article["publicationVersion"]})
+        assert response.status_code == 200, response.text
+        article = response.json()["data"]
+    queued = schedule(client, article, clock)
+    with app.state.database.begin() as db:
+        version = db.get(m.ArticleRevision, (article["id"], article["revision"]))
+        version.content = "<p>&nbsp;</p>"
+    clock["time"] += 120
+    counts = tick(app)
+    assert counts["published"] == 0 and counts["blocked"] == 1
+    current = client.get("/api/fire/admin/v1/articles/" + article["id"]).json()["data"]
+    assert current["status"] == "draft" and current["publicationReason"] == "invalid_publication"
+    assert current["scheduledAt"] is None
+    assert client.get("/api/fire/v1/news/" + article["id"]).status_code == 404
+    with app.state.database() as db:
+        job = db.scalar(select(m.PublicationJob).where(m.PublicationJob.article_id == article["id"]))
+        assert job.status == "blocked" and job.reason == "invalid_publication"
+
+
+@pytest.mark.parametrize("action", ["publish", "schedule"])
+@pytest.mark.parametrize("body_kind", ["text", "image", "video"])
+def test_text_or_single_media_remains_publishable(app, client, clock, action, body_kind):
+    if body_kind == "text":
+        body = "<p>人离断电 👩‍🚒</p>"
+    else:
+        if body_kind == "image":
+            from test_media import png
+            endpoint, name, encoded, media_type, tag = "article-media", "one.png", png(), "image/png", "img"
+        else:
+            from pathlib import Path
+            endpoint, name, encoded, media_type, tag = "article-videos", "one.mp4", (Path(__file__).parent / "fixtures/video-h264.mp4").read_bytes(), "video/mp4", "video"
+        uploaded = client.post("/api/fire/admin/v1/" + endpoint, files={"file": (name, encoded, media_type)})
+        assert uploaded.status_code == 200, uploaded.text
+        body = '<' + tag + ' src="/api/fire/media/' + uploaded.json()["data"]["id"] + '">' + ("</video>" if tag == "video" else "")
+    created = client.post("/api/fire/admin/v1/articles", json={"title": "有效正文对照", "content": body})
+    assert created.status_code == 200, created.text
+    article = created.json()["data"]
+    response = transition(client, article, action, **({"scheduledAt": future(clock)} if action == "schedule" else {}))
+    assert response.status_code == 200, response.text
+    if action == "schedule":
+        clock["time"] += 120
+        assert tick(app)["published"] == 1
+    assert client.get("/api/fire/v1/news/" + article["id"]).status_code == 200

@@ -74,10 +74,8 @@ def notification_text(title, html):
     return "《" + normalize_text(title).replace("\n", " ") + "》\n正文：\n" + normalize_text("".join(parser.parts))
 
 
-def notification_document(title, html, *, require_attachment=False):
+def notification_document(title, html):
     count = validate_single_attachment(html)
-    if require_attachment and count != 1:
-        raise DomainError(422, "yiyi_attachment_required", "邑邑固定发送两条：第一条完整文字，第二条单个附件；请添加一张图片或一个视频后重新发布")
     parser = NotificationText(media_markers=True)
     parser.feed(html)
     body = normalize_text("".join(parser.parts))
@@ -85,7 +83,7 @@ def notification_document(title, html, *, require_attachment=False):
     text_value = "《" + clean_title + "》\n正文：\n" + body
     if len(text_value) > 1000:
         raise DomainError(422, "yiyi_text_too_long", "标题、标签、正文和附件提示超过1000个Unicode码点，不能发送；不会自动拆分")
-    # 上游只接收一个文字段落和末尾一个媒体节点；原富文本中的媒体位置仅保留提示。
+    # 纯文字只发送一条；可选附件放在文字之后，原媒体位置保留提示。
     body_html = "<p>" + escape(body, quote=False).replace("\n", "<br>") + "</p>"
     for attachment in parser.attachments:
         if not attachment["src"]:
@@ -98,7 +96,7 @@ def notification_document(title, html, *, require_attachment=False):
 
 
 def delivery_details(title, html):
-    document = notification_document(title, html, require_attachment=True)
+    document = notification_document(title, html)
     return {key: document[key] for key in ("notificationText", "attachmentType", "messageCount")}
 
 

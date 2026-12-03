@@ -17,6 +17,8 @@ def visible_actions(identity):
         prefixes.extend(["article.", "manual_yiyi."])
     if "fire.weather.review" in identity.permissions:
         prefixes.append("weather.")
+    if "fire.map.manage" in identity.permissions:
+        prefixes.append("floor.")
     return or_(*(m.Audit.action.startswith(prefix) for prefix in prefixes))
 
 

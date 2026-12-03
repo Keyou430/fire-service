@@ -11,6 +11,7 @@ const labels: Record<string, string> = {
   'article.create': '创建草稿', 'article.save': '保存草稿', 'article.publish': '立即发布', 'article.withdraw_to_draft': '撤回到草稿',
   'article.schedule': '预约发布', 'article.cancel_publication': '取消预约', 'article.scheduled_publish': '预约生效',
   'article.image': '上传图片', 'article.video': '上传视频', 'article.notices.update': '关联固定宣导',
+  'floor.upload': '上传图纸', 'floor.activate': '切换当前图',
   'weather.article_draft': '从预警生成草稿', 'weather.location.confirm': '确认监测地点', 'weather.settings.update': '更新天气设置',
   'weather.credentials.replace': '更换天气凭据', 'weather.credentials.update': '更新天气凭据',
   'weather.confirm': '确认天气预警', 'weather.ignore': '忽略天气预警',

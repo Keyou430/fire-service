@@ -1,5 +1,6 @@
 import json
 from datetime import datetime, timezone
+import pytest
 from sqlalchemy import select
 from app import models as m
 
@@ -62,3 +63,60 @@ def test_invalid_filters_times_and_sql_like_input_are_safe(client, article):
 
 def test_no_audit_mutation_endpoint(client):
     assert client.delete(API+'/audit-logs').status_code == 405
+
+
+
+def test_floor_upload_and_activation_are_queryable_with_filters(client):
+    from test_media import png
+    uploaded = []
+    for revision in (0, 1):
+        response = client.post(API + "/floor-maps/28F", data={"revision": str(revision), "operationId": "audit-floor-" + str(revision)},
+            files={"file": ("floor.png", png(), "image/png")})
+        assert response.status_code == 200, response.text
+        uploaded.append(response.json()["data"])
+    response = client.post(API + "/floor-maps/28F/versions/" + uploaded[0]["id"] + "/activate", json={"revision": 2})
+    assert response.status_code == 200, response.text
+    for action in ("floor.upload", "floor.activate"):
+        response = client.get(API + "/audit-logs", params={"action": action, "actor": "tester", "target": uploaded[0]["id"]})
+        assert response.status_code == 200, response.text
+        rows = response.json()["data"]["items"]
+        assert len(rows) == 1 and rows[0]["action"] == action and rows[0]["target"] == uploaded[0]["id"]
+
+
+@pytest.mark.parametrize("permissions,expected", [
+    ({"fire.content.publish", "fire.map.manage"}, {"article.publish", "floor.upload"}),
+    ({"fire.weather.review", "fire.map.manage"}, {"weather.confirm", "floor.upload"}),
+    ({"fire.content.publish"}, {"article.publish"}),
+    ({"fire.weather.review"}, {"weather.confirm"}),
+    ({"fire.map.manage"}, None),
+    ({"fire.content.edit", "fire.map.manage"}, None),
+    ({"fire.read"}, None),
+])
+def test_floor_audit_respects_existing_entry_and_map_permissions(client, app, permissions, expected):
+    with app.state.database.begin() as db:
+        for action in ("article.publish", "floor.upload", "weather.confirm"):
+            db.add(m.Audit(organization="org-a", actor="tester", action=action, target="own"))
+        db.add(m.Audit(organization="org-b", actor="other", action="floor.upload", target="foreign"))
+    app.state.test_identity.permissions = permissions
+    response = client.get(API + "/audit-logs")
+    if expected is None:
+        assert response.status_code == 403
+    else:
+        assert response.status_code == 200, response.text
+        rows = response.json()["data"]["items"]
+        assert {row["action"] for row in rows} == expected
+        assert all(row["target"] == "own" for row in rows)
+
+
+def test_floor_audit_cursor_is_invalid_after_map_permission_is_revoked(client, app):
+    with app.state.database.begin() as db:
+        for number in range(3):
+            db.add(m.Audit(id=f"{number:032x}", organization="org-a", actor="tester", action="floor.upload", target="floor", created_at=1700000000))
+        db.add(m.Audit(id="f" * 32, organization="org-b", actor="other", action="floor.upload", target="foreign"))
+    response = client.get(API + "/audit-logs", params={"pageSize": 1})
+    assert response.status_code == 200, response.text
+    page = response.json()["data"]
+    assert page["hasMore"] and page["nextCursor"]
+    app.state.test_identity.permissions = {"fire.content.publish"}
+    assert client.get(API + "/audit-logs", params={"cursor": page["nextCursor"]}).status_code == 422
+    assert client.get(API + "/audit-logs", params={"cursor": "f" * 32}).status_code == 422

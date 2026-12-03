@@ -105,7 +105,13 @@ def require_media(db, settings, item, revision):
     version = db.get(m.ArticleRevision, (item.id, revision))
     if not version or not version.title.strip() or not version.content.strip():
         raise DomainError(422, "invalid_publication", "请先保存完整标题与正文")
-    from .yiyi_content import validate_notification
+    from .yiyi_content import NotificationText, normalize_text, validate_notification
+    parser = NotificationText()
+    parser.feed(version.content)
+    # 只在判空时忽略零宽连接符，保留正文中消防员等 Emoji 的原始组合。
+    body = normalize_text("".join(parser.parts)).replace("\u200c", "").replace("\u200d", "").strip()
+    if not body and not parser.attachments:
+        raise DomainError(422, "invalid_publication", "正文不能为空，请填写文字或上传图片/视频")
     validate_notification(version.title, version.content)
     for media_id in json.loads(version.media_ids):
         media = db.get(m.Media, media_id)

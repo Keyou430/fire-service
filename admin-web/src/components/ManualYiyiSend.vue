@@ -16,7 +16,13 @@ const articleContext = () => JSON.stringify([props.article?.id, props.article?.s
 const protocolMatches = computed(() => capability.value?.recipientPolicy === 'configured' && capability.value.immediateOnly === true)
 const available = computed(() => capability.value?.available === true && protocolMatches.value && sendMode.value === 'immediate' && props.article?.status === 'published' && props.canSend)
 const canCheck = computed(() => available.value && !loading.value && !submitting.value && !checking.value && !refreshing.value && !attempted.value)
-const validPreview = computed(() => !!preview.value && preview.value.messageCount === 2 && (preview.value.attachmentType === 'image' || preview.value.attachmentType === 'video') && typeof preview.value.notificationText === 'string' && !!preview.value.notificationText.trim())
+const validPreview = computed(() => {
+  const value = preview.value
+  if (!value || typeof value.notificationText !== 'string' || !value.notificationText.trim()) return false
+  // 以服务端核对结果为准：纯文字一条，附带图片或视频时两条，不接受未知或矛盾的快照。
+  return value.attachmentType === null ? value.messageCount === 1
+    : (value.attachmentType === 'image' || value.attachmentType === 'video') && value.messageCount === 2
+})
 const canConfirm = computed(() => canCheck.value && !!preview.value && !!requestKey.value && preview.value.eligibleCount !== 0 && validPreview.value)
 const capabilityReason = computed(() => !capability.value ? '发送能力尚未核实，不能发送' : !capability.value.available ? capability.value.reason || '邑邑发送接口尚未接入，不能发送' : !protocolMatches.value ? '当前接收人策略与固定接收人、仅立即发送协议不一致，不能发送' : '')
 const checkReason = computed(() => !props.canSend ? '当前身份没有邑邑发送权限' : sendMode.value === 'schedule' ? '当前协议不支持预约发送' : props.article?.status !== 'published' ? '请先发布文章，再核对发送内容' : attempted.value ? '本次提交已锁定，请查询本地记录，不要重复发送' : loading.value ? '正在读取发送能力与本地记录，请稍候' : checking.value ? '正在同步并核验发送内容，请稍候'  : submitting.value ? '正在提交，请勿重复操作' : refreshing.value ? '正在查询本地记录，请稍候' : capabilityReason.value)
@@ -128,7 +134,7 @@ defineExpose({ show })
         <p v-if="sendMode === 'immediate' && article"><strong>{{ article.title }}</strong> · 正式版 {{ article.publishedRevision }}</p>
         <p v-else class="muted">本人最近发送记录，包含已撤回文章；查看记录不会读取草稿正文或再次发送。</p>
         <p class="muted">接收人由上游后端固定配置，本页不能选择或更改接收人。发布文章不会自动发送，必须人工核对并确认立即发送。</p>
-        <p class="muted">固定发送两条消息：第1条为整理后的文字，第2条为唯一附件（图片或视频二选一）。没有附件时需先补齐，不能发送；视频当前以上游链接卡片形式发送。文本上限为 1000 个 Unicode 码点，不自动拆分。</p>
+        <p class="muted">无附件时发送一条完整文字；有附件时发送两条消息：第1条为整理后的文字，第2条为唯一附件（图片或视频二选一）。视频当前以上游链接卡片形式发送。文本上限为 1000 个 Unicode 码点，不自动拆分。</p>
         <el-alert v-if="sendMode === 'immediate' && !loading && capabilityReason" :title="capabilityReason" type="warning" :closable="false" />
         <el-alert v-if="error" :title="error" type="error" :closable="false" role="alert" />
         <section v-if="available" class="yiyi-check" aria-label="发送核对单">
@@ -142,9 +148,9 @@ defineExpose({ show })
             <p>第1条文字预览：</p>
             <div v-if="preview.notificationText != null" class="yiyi-notification-text" aria-label="第1条文字预览">{{ preview.notificationText }}</div>
             <p v-else class="muted">暂无文字预览</p>
-            <p>第2条附件：{{ preview.attachmentType === 'image' ? '图片' : preview.attachmentType === 'video' ? '视频（上游链接卡片）' : preview.attachmentType === null ? '无附件，请补齐后重新核对' : '暂无附件预览' }}</p>
+            <p>{{ preview.attachmentType === null ? '附件' : '第2条附件' }}：{{ preview.attachmentType === 'image' ? '图片' : preview.attachmentType === 'video' ? '视频（上游链接卡片）' : preview.attachmentType === null ? '无附件，仅发送文字' : '暂无附件预览' }}</p>
             <p v-if="preview.messageCount != null">消息条数：{{ preview.messageCount }}</p>
-            <p v-if="!validPreview" role="status">预览不完整或消息条数不正确，请重新同步核对；缺少附件时请先补齐。</p>
+            <p v-if="!validPreview" role="status">预览不完整或消息条数与附件不匹配，请重新同步核对。</p>
             <p>总人数：{{ countText(preview.totalCount) }}；可发送：{{ countText(preview.eligibleCount) }}；未绑定：{{ countText(preview.unboundCount) }}</p>
             <p class="muted">未知人数不等于零；本页不推测上游配置的接收账号。</p>
             <p class="muted">核对有效至 {{ dateText(preview.expiresAt) }}，确认时后端会再次检查文章版本。</p>

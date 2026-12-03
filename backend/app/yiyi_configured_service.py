@@ -120,7 +120,7 @@ def confirm(db, providers, identity, preview_id, data):
     details = delivery_details(version.title, version.content)
     reviewed = json.loads(snapshot.audience)
     if any(reviewed.get(key) != value for key, value in details.items()):
-        raise DomainError(409, "yiyi_preview_format_changed", "发送排版或两条消息核对记录已变化，请重新同步核对后确认")
+        raise DomainError(409, "yiyi_preview_format_changed", "发送排版或消息条数核对记录已变化，请重新同步核对后确认")
     binding = provider.binding(live, article, version, db=db)
     if manual.digest(binding) != snapshot.audience_digest:
         raise DomainError(409, "yiyi_binding_changed", "上游正式版绑定已变化，请重新核对")
