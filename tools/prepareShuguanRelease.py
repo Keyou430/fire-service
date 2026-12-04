@@ -104,7 +104,13 @@ def prepare(root, output):
         + "- admin.zip：生产构建，解压后为 admin-web/dist，部署在 /admin/。\n"
         + "- manifest.json：逐文件大小和 SHA-256；SHA256SUMS：包和交付清单的指纹。\n\n"
         + "内容库、媒体、天气私钥、业务JWT及本机测试身份不随包交付。数管 SSO、组织权限映射、目标网关和小程序可信会话仍需联调。\n"
-        + "邑邑目前仅上游固定名单、人工核对后立即发送；图片两条消息已有用户验收，视频未做收件端实测。\n"
+        + "本版包含空正文发布拦截与图纸审计查询修复；发布和邑邑发送均允许无附件，纯文字一条，单图片为正文加图片两条，视频为正文加完整HTTPS网址合并一条文字；原文章视频不变，附件最多一个。\n"
+        + "邑邑目前仅上游固定名单、人工核对后立即发送；图片两条消息有历史用户反馈，数管环境及视频收件仍待验收。\n\n"
+        + "## 接入实施顺序与验收\n\n"
+        + "1. 数管提供SSO/会话协议、测试账号、权威组织和8项消防权限映射；在integrations.py接入提供器并实现main.py的登录/回调。验证登录、过期、撤权、CSRF和跨单位隔离。\n"
+        + "2. 部署方确认HTTPS域名、回调白名单、端口及持久目录，替换deploy中的占位参数。验证/admin/、/healthz、/readyz和同源API。\n"
+        + "3. 宿主按miniprogram/README.md合并消防分包与可信会话提供器，配置微信合法域名。验证原登录、账号切换、资讯、视频和图纸真机链路。\n"
+        + "4. 在维护窗口按同一快照备份并迁移fire.db、media和weather-secrets，保留发送幂等及恢复状态。按接入清单完成目标环境验收。\n\n"
         + "先核验 SHA256SUMS，再按部署说明备份、迁移至 0009，分别部署 API、单实例 worker 和静态页面；不要安装 tools 中的本机测试入口。\n",
         encoding="utf-8")
     sums = [hashlib.sha256(file.read_bytes()).hexdigest() + "  " + file.name for file in sorted(output.iterdir())]

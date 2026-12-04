@@ -1,0 +1,165 @@
+{
+  "version": "2026.12.03-shuguan.1",
+  "date": "2026-12-03",
+  "timezone": "Asia/Shanghai",
+  "status": "ready-for-integration-handover",
+  "basedOn": "2026.12.03-yiyi.4",
+  "git": {
+    "baseCommit": "9846ef8704eb946dd48712f8ce7e76dfd476a014",
+    "includesUncommittedChanges": true,
+    "committedThisTask": false,
+    "pushedThisTask": false
+  },
+  "environment": {
+    "python": "3.12.14",
+    "node": "24.16.0",
+    "productionServicesStartedOrReloaded": false
+  },
+  "backend": {
+    "command": "python -m pytest -q --basetemp <new-isolated-directory> --junitxml <private-evidence>/backend-results.xml",
+    "tests": 507,
+    "passed": 507,
+    "failed": 0,
+    "skipped": 0,
+    "newReleaseBoundaryTests": 24,
+    "isolatedDataOnly": true,
+    "executionLocation": "Freshly extracted source archive, independent working directory",
+    "previousWorkingTreeRun": {
+      "passed": 503,
+      "failed": 0
+    }
+  },
+  "admin": {
+    "command": "node node_modules/vitest/vitest.mjs run; pnpm build",
+    "tests": 212,
+    "passed": 212,
+    "failed": 0,
+    "typecheck": "PASS",
+    "productionBuild": "PASS",
+    "fixedRegression": "Escape menu focus restored after Element Plus hide completion; existing assertions preserved"
+  },
+  "miniprogram": {
+    "command": "node --test tests/*.test.cjs with WXML_COMPILER configured",
+    "tests": 135,
+    "passed": 135,
+    "failed": 0,
+    "skipped": 0,
+    "officialWxmlCompiler": true,
+    "hostBusinessCoverage": "Extracted fire-specific files only; not the complete host app",
+    "executionLocation": "Working tree and freshly extracted source archive"
+  },
+  "browser": {
+    "ui": {
+      "command": "node tools/uiInteractionsSmoke.mjs",
+      "passed": true,
+      "checks": 10,
+      "pageErrors": 0,
+      "writeRequests": 0,
+      "topTabs": 5
+    },
+    "yiyi": {
+      "command": "node tools/yiyiContractSmoke.mjs",
+      "passed": true,
+      "pageErrors": 0,
+      "externalRequests": 0,
+      "fixturePostRequests": 2,
+      "validates": [
+        "fixed-recipient-policy",
+        "complete-normalized-text-preview",
+        "single-image-second-message",
+        "unknown-audience-count",
+        "local-history-only",
+        "no-automatic-resubmit"
+      ]
+    },
+    "allRequestsIntercepted": true,
+    "serverStarted": false,
+    "realMessageDelivery": false
+  },
+  "contract": {
+    "openapiEqual": true,
+    "paths": 48,
+    "operations": 54,
+    "migrationHead": "0009_yiyi_publications",
+    "statuses": {
+      "/healthz": 200,
+      "/readyz": 200,
+      "/api/fire/admin/v1/session": 401,
+      "/auth/shuguan/start": 503,
+      "/auth/shuguan/callback": 503
+    },
+    "isolatedDataOnly": true
+  },
+  "documentation": {
+    "relativeLinkCheck": "PASS after final record is written",
+    "identityOrganizationPermissionMapping": true,
+    "permissionKeys": 8,
+    "currentDeploymentInstructions": true,
+    "automaticPublicationRecovery": true,
+    "recipientSelectionUnsupported": true,
+    "scheduledYiyiUnsupported": true
+  },
+  "security": {
+    "scan": "High-confidence private-key/JWT/personal-runtime patterns",
+    "findings": 0,
+    "sourceRuntimeDataAndCredentialPathsExcluded": true,
+    "coverageLimit": "Pattern scan and export allowlist; not a formal security audit"
+  },
+  "lint": {
+    "status": "NOT_CONFIGURED",
+    "diffWhitespaceCheck": "PASS"
+  },
+  "delivery": {
+    "command": "python tools/prepareShuguanRelease.py --output <new-directory-outside-repository>",
+    "currentWorkingTree": true,
+    "outputs": [
+      "source.zip",
+      "admin.zip",
+      "manifest.json",
+      "SHA256SUMS",
+      "交付说明.md"
+    ],
+    "archiveIntegrity": "Per-file ZIP bytes and SHA-256 checked against manifest; delivery checksum verified separately",
+    "dataIncluded": false,
+    "credentialsIncluded": false,
+    "gitHistoryIncluded": false,
+    "dependenciesIncluded": false,
+    "sourceFiles": 261,
+    "staticFiles": 22,
+    "extractedSourceBackendTests": "PASS",
+    "previousIncompleteCandidateQuarantined": true,
+    "extractedSourceMiniprogramTests": "PASS"
+  },
+  "knownWarnings": [
+    "Existing Starlette/httpx TestClient deprecation",
+    "Existing editor linkify notices",
+    "ContentView production JS chunk is approximately 505 kB before gzip"
+  ],
+  "targetAcceptance": {
+    "status": "NOT_PERFORMED",
+    "environment": "Shuguan target environment not supplied",
+    "dependencies": [
+      "Confirmed SSO/session protocol and isolated test identities",
+      "Authoritative organization and eight permission mappings including revocation",
+      "HTTPS origin, reverse proxy and callback allowlist",
+      "Trusted fire session integration in the host mini program",
+      "Controlled content database/media/weather-secret migration and restore drill"
+    ],
+    "historicalImageNotificationAcceptance": {
+      "date": "2026-12-03",
+      "source": "user_report",
+      "accepted": true,
+      "recipientUiInspectedByAgent": false,
+      "version": "2026.12.03-yiyi.4",
+      "videoAccepted": false
+    }
+  },
+  "deployTemplates": {
+    "syntaxValidation": "NOT_PERFORMED",
+    "reason": "Domain, certificates, port and target gateway are unconfirmed; templates retain placeholders for the deployment team"
+  },
+  "coverage": {
+    "status": "NOT_MEASURED",
+    "reason": "No configured coverage command; no dependency added for this handover"
+  }
+}

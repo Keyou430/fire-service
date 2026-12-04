@@ -2,7 +2,7 @@
 
 本仓库从既有白大菜工程中按消防边界提取，包含独立管理前端、后端、worker、数据库迁移、部署模板和小程序接入包。整理日期：2026-12-03（北京时间）。不包含原工程 Git 历史及其他业务模块。
 
-**当前数管接入候选版：2026.12.03-shuguan.1**（见 `VERSION`）。[邑邑接口契约](docs/contracts/yiyi-notification-2026-12-02.md) · [文字与可选单附件排版](docs/yiyi-two-message-format.md)。[最新版本说明](docs/release-2026-12-03.md) · [变更记录](CHANGELOG.md)。此版本是代码交付候选，不代表正式部署或微信真机验收；Git 提交/推送需另行执行。
+**当前数管接入候选版：2026.12.03-shuguan.2**（见 `VERSION`）。[邑邑接口契约](docs/contracts/yiyi-notification-2026-12-02.md) · [文字与图片排版](docs/yiyi-two-message-format.md) · [视频普通网址通知](docs/yiyi-video-text-link.md)。[最新修复说明](docs/release-2026-12-04.md) · [12月3日交付快照](docs/release-2026-12-03.md) · [变更记录](CHANGELOG.md)。此版本是代码交付候选，不代表正式部署或微信真机验收；Git 提交/推送需另行执行。
 
 ## 目录
 
