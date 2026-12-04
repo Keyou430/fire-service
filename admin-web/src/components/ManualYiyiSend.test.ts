@@ -66,7 +66,9 @@ it('uses only configured recipients and sends the exact preview and confirmation
   expect(host.textContent).not.toContain('指定成员')
   expect(host.textContent).not.toContain('全部人员')
   expect(host.textContent).not.toContain('确认预约')
-  expect(host.textContent).toContain('无附件时发送一条完整文字；有附件时发送两条消息')
+  expect(host.textContent).toContain('图片发送 2 条')
+  expect(host.textContent).toContain('视频的正文和可点击普通网址合为 1 条文字')
+  expect(host.textContent).toContain('包含视频网址')
   expect(host.textContent).toContain('不自动拆分')
   expect(host.textContent).toContain('1000 个 Unicode 码点')
   const confirm = button('确认立即发送')
@@ -177,7 +179,7 @@ it('keeps unknown task receipts unknown and reads only the local task on refresh
   apiMock.mockClear()
   button('查询本地记录').click(); await flush()
   expect(apiMock.mock.calls).toEqual([['/manual-yiyi/tasks/task-a'], ['/articles/a/yiyi/tasks']])
-  expect(host.textContent).toContain('不查询上游，也不会重新发送')
+  expect(host.textContent).toContain('查询只读取结果，不会重新发送')
   expect(operationIdMock).toHaveBeenCalledTimes(1)
 })
 
@@ -335,7 +337,6 @@ it('waits 180 seconds before aborting synchronization and never confirms on time
 
 it.each([
   ['image', '图片'],
-  ['video', '视频（上游链接卡片）'],
 ])('shows the server notification and %s attachment without confirming automatically', async (attachmentType, label) => {
   const notificationText = '服务端整理文字\n（如图）\n（见视频）'
   apiMock.mockImplementation(async (path: string) => path.endsWith('/previews')
@@ -347,6 +348,40 @@ it.each([
   expect(text?.classList.contains('yiyi-notification-text')).toBe(true)
   expect(host.textContent).toContain('第2条附件：' + label)
   expect(host.textContent).toContain('消息条数：2')
+  expect(apiMock.mock.calls.some(([path]) => path.endsWith('/confirm'))).toBe(false)
+})
+
+it('confirms the server video link as one text message without sending a URL in either request', async () => {
+  const notificationText = '服务端正文 <img src=x onerror=alert(1)>\n视频链接（点击观看）：\nhttps://example.com/video'
+  apiMock.mockImplementation(async (path: string) => path.endsWith('/previews')
+    ? { ...preview, notificationText, deliveryFormat: 'video_link', attachmentType: null, messageCount: 1 }
+    : path.endsWith('/confirm') ? { ...task, deliveryFormat: 'video_link' } : defaultApi(path))
+  await openPreview()
+  const review = host.querySelector('[aria-label="发送前核对"]')!
+  expect(review.querySelector('[aria-label="第1条文字预览"]')?.textContent).toBe(notificationText)
+  expect(review.querySelector('img')).toBeNull()
+  expect(review.textContent).toContain('视频网址（已包含在文字中，点击观看）')
+  expect(review.textContent).not.toContain('无附件，仅发送文字')
+  expect(review.textContent).toContain('消息条数：1')
+  expect(button('确认立即发送').disabled).toBe(false)
+  expect(apiMock.mock.calls.some(([path]) => path.endsWith('/confirm'))).toBe(false)
+  button('确认立即发送').click(); await flush()
+  expect(host.querySelector('[aria-label="发送结果"]')?.textContent).toContain('视频正文和网址合为 1 条文字')
+  const requests = apiMock.mock.calls.filter(([path]) => path.endsWith('/previews') || path.endsWith('/confirm'))
+  expect(requests.map(([, options]) => JSON.parse(options.body))).toEqual([
+    { publishedRevision: 2, publicationVersion: 3, scope: 'configured' },
+    { requestKey: 'operation-fixed-key', confirm: true },
+  ])
+})
+
+it('blocks the legacy video card preview and requires synchronization again', async () => {
+  apiMock.mockImplementation(async (path: string) => path.endsWith('/previews')
+    ? { ...preview, attachmentType: 'video', messageCount: 2 }
+    : defaultApi(path))
+  await openPreview()
+  expect(host.textContent).toContain('旧视频卡片（不可发送，请重新同步）')
+  expect(host.textContent).toContain('请重新同步核对')
+  expect(button('确认立即发送').disabled).toBe(true)
   expect(apiMock.mock.calls.some(([path]) => path.endsWith('/confirm'))).toBe(false)
 })
 
@@ -378,6 +413,9 @@ it('allows explicit confirmation of one text message without an attachment', asy
 
 
 it.each([
+  ['unknown delivery format', { deliveryFormat: 'unknown' }],
+  ['video link with image', { deliveryFormat: 'video_link', attachmentType: 'image', messageCount: 2 }],
+  ['video link with two messages', { deliveryFormat: 'video_link', attachmentType: null, messageCount: 2 }],
   ['missing message count', { messageCount: undefined }],
   ['three messages', { messageCount: 3 }],
   ['one message with an image', { messageCount: 1 }],
@@ -414,4 +452,37 @@ it('unlocks a rejected outdated preview and requires a new synchronization', asy
   expect(button('确认立即发送').disabled).toBe(false)
   expect(apiMock.mock.calls.filter(([path]) => path.endsWith('/previews'))).toHaveLength(2)
   expect(apiMock.mock.calls.filter(([path]) => path.endsWith('/confirm'))).toHaveLength(1)
+})
+
+const diagnostic = { source: 'query', stage: 'lookup', code: 'QUERY_FAILED', message: '查询失败', httpStatus: 502, businessCode: 0, upstreamCode: 'UP-1', upstreamMessage: '<img src=x onerror=alert(1)>', upstreamRequestId: 'ref-1' }
+
+it('queries the upstream task via POST and renders diagnostics as text', async () => {
+  const current = { ...task, upstreamQueryAvailable: true }
+  const updated = { ...current, diagnostics: [diagnostic], lastQueriedAt: '2026-12-03T00:00:00Z', upstreamStatus: 'done' }
+  apiMock.mockImplementation(async (path: string) => path.endsWith('/confirm') ? current : path.endsWith('/refresh') ? updated : defaultApi(path))
+  await openPreview(); button('确认立即发送').click(); await flush()
+  apiMock.mockClear(); button('查询上游结果').click(); await flush()
+  expect(apiMock.mock.calls).toEqual([['/manual-yiyi/tasks/task-a/refresh', { method: 'POST', body: '{}' }], ['/articles/a/yiyi/tasks']])
+  const outcome = host.querySelector('[aria-label="发送结果"]')!
+  for (const text of ['QUERY_FAILED', 'lookup', '502', '业务码：0', 'UP-1', diagnostic.upstreamMessage, 'ref-1', '最近查询时间', '上游状态：done']) expect(outcome.textContent).toContain(text)
+  expect(outcome.querySelector('img')).toBeNull()
+  expect(apiMock.mock.calls.every(([path]) => !path.endsWith('/send') && !path.endsWith('/confirm'))).toBe(true)
+})
+
+it('keeps the existing task and displays a query error diagnostic', async () => {
+  const current = { ...task, upstreamQueryAvailable: true }
+  const failure = Object.assign(new ApiError('查询失败', 502), { status: 502, errorKey: 'query_error', diagnostic })
+  apiMock.mockImplementation(async (path: string) => {
+    if (path.endsWith('/confirm')) return current
+    if (path.endsWith('/refresh')) throw failure
+    return defaultApi(path)
+  })
+  await openPreview(); button('确认立即发送').click(); await flush()
+  button('查询上游结果').click(); await flush()
+  expect(host.querySelector('[aria-label="发送结果"]')?.textContent).toContain('本地任务：task-a')
+  expect(host.textContent).toContain('错误码：query_error')
+  expect(host.textContent).toContain('QUERY_FAILED')
+  expect(host.textContent).toContain(diagnostic.upstreamMessage)
+  expect(host.querySelector('img')).toBeNull()
+  expect(hasButton('确认立即发送')).toBe(false)
 })

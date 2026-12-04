@@ -66,3 +66,22 @@ def test_log_rotation_is_bounded(client, app):
         assert file.stat().st_size < 800
         for line in file.read_text(encoding='utf-8').splitlines():
             assert json.loads(line)['event'] == 'http.request'
+
+
+def test_yiyi_http_error_retains_safe_code_stage_and_correlation_in_response_and_log(client, app):
+    from app.yiyi_diagnostics import diagnostic, YiyiRequestError
+    @app.get('/api/fire/testing-yiyi-diagnostic')
+    def fail():
+        raise YiyiRequestError("yiyi_upstream_error", "上游失败", diagnostic("yiyi_business_error", stage="save_draft",
+            http_status=200,business_code=500,upstream_message="视频转存失败 token=private-token",request_id="upstream-trace-1",
+            secrets=("private-token",)))
+    response=client.get('/api/fire/testing-yiyi-diagnostic')
+    assert response.status_code==502
+    evidence=response.json()["diagnostic"]
+    assert evidence["businessCode"]==500 and evidence["stage"]=="save_draft"
+    assert evidence["upstreamRequestId"]=="upstream-trace-1"
+    entry=records(app)[-1]
+    assert entry["requestId"]==response.json()["requestId"]
+    assert entry["upstreamError"]["code"]=="yiyi_business_error"
+    assert "private-token" not in response.text and "private-token" not in json.dumps(entry)
+    assert "upstreamMessage" not in entry["upstreamError"]

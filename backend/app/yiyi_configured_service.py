@@ -6,6 +6,7 @@ from .audit import record
 from .errors import DomainError
 from .time import now, iso
 from .yiyi_content import delivery_details
+from .yiyi_diagnostics import diagnostic, delivery_diagnostic, YiyiRequestError
 
 LABEL = "由上游后端 fire.module.yiyi-accts 配置；发送前无法查询人数或名单"
 
@@ -17,7 +18,7 @@ def preview_view(snapshot):
         "scope": "configured", "scopeLabel": LABEL, "totalCount": None, "eligibleCount": None,
         "unboundCount": None, "expiresAt": iso(snapshot.expires_at), "scheduledAt": None,
         "textCodePoints": value["textCodePoints"],
-        **{key: value.get(key) for key in ("notificationText", "attachmentType", "messageCount")}}
+        **{key: value.get(key) for key in ("notificationText", "attachmentType", "messageCount", "deliveryFormat")}}
 
 
 def preview(db, provider, identity, article_id, data, settings=None, identities=None):
@@ -27,16 +28,19 @@ def preview(db, provider, identity, article_id, data, settings=None, identities=
     item = manual.check_publication(db, identity, article_id, data.publishedRevision, data.publicationVersion)
     version = db.get(m.ArticleRevision, (item.id, item.published_revision))
     details = delivery_details(version.title, version.content)
-    points = len(details["notificationText"])
     from .yiyi_publication import ensure_binding
     binding = ensure_binding(db, settings, provider, identities, identity, article_id, data)
     db.expire_all()
     item = manual.check_publication(db, identity, article_id, data.publishedRevision, data.publicationVersion)
     version = db.get(m.ArticleRevision, (item.id, item.published_revision))
+    from .yiyi_publication import notification_details
+    details = notification_details(db, provider, identity, item, version)
+    points = len(details["notificationText"])
     snapshot = m.ManualYiyiPreview(organization=identity.organization, actor=identity.subject,
         article_id=item.id, published_revision=item.published_revision, publication_version=item.publication_version,
         title=version.title, scope="configured", member_ids="[]", audience=json.dumps({"binding": binding,
-        "textCodePoints": points, **details}, ensure_ascii=False), audience_digest=manual.digest(binding), scheduled_at=None,
+        "textCodePoints": points, "upstreamOrigin": getattr(provider.client, "origin", None),
+        "credentialFingerprint": getattr(provider.client, "credential_fingerprint", None), **details}, ensure_ascii=False), audience_digest=manual.digest(binding), scheduled_at=None,
         expires_at=now() + 300)
     db.add(snapshot)
     db.flush()
@@ -48,13 +52,14 @@ def preview(db, provider, identity, article_id, data, settings=None, identities=
 def unknown(task_id=None):
     return {"status": "unknown", "acceptedCount": 0, "failedCount": 0, "unknownCount": 0,
         "providerTaskId": task_id, "notifyAccounts": None, "notifyOk": None, "notifyFail": None,
-        "deliveryMayBePartial": True}
+        "deliveryMayBePartial": True, "diagnostics": []}
 
 
 def receipt(value):
     task_id = value.get("taskId") if isinstance(value, dict) else None
     task_id = task_id if isinstance(task_id, str) and 0 < len(task_id) <= 200 else None
     result = unknown(task_id)
+    result["diagnostics"] = [delivery_diagnostic(value)]
     if not task_id:
         return result
     # done 仅表示至少一人完整成功；名单必须无重复且完整分区，缺回执不能补造成功。
@@ -71,7 +76,7 @@ def receipt(value):
         return result
     result.update(status="accepted" if not failed else "partial" if ok else "failed", acceptedCount=len(ok),
         failedCount=len(failed), unknownCount=0, notifyAccounts=targets, notifyOk=ok, notifyFail=failed,
-        deliveryMayBePartial=bool(failed))
+        deliveryMayBePartial=bool(failed), diagnostics=[delivery_diagnostic(value, complete=True)] if failed else [])
     return result
 
 
@@ -80,9 +85,11 @@ def task_view(db, identity, task_id):
     value = json.loads(snapshot.result) if snapshot.result else unknown()
     status = "submitting" if item.status == "sending" and now() - item.send_started_at < 90 else "unknown" if item.status == "sending" else item.status
     targets = value.get("notifyAccounts")
-    reason = ("未获得完整回执，可能已部分送达；本地记录不会重发。上游任务查询协议未提供，请维护人员核查" if status in {"unknown", "submitting"}
+    reason = ("未获得完整回执，可能已部分送达；可查询原上游任务，不能据此直接重发" if status in {"unknown", "submitting"}
         else "部分或全部账号未完整发送成功，失败账号也可能已收到部分消息；不要直接重发" if status in {"partial", "failed"}
         else "发布版本或发送权限已变化，未执行发送" if status == "blocked" else "上游报告全部账号完整发送成功，不代表已读")
+    evidence = value.get("diagnostics") or ([delivery_diagnostic({}, source="local", complete=status in {"partial", "failed"})]
+        if status in {"unknown", "partial", "failed"} else [])
     return {"id": item.id, "articleId": item.article_id, "publishedRevision": item.article_revision,
         "publicationVersion": snapshot.publication_version, "title": snapshot.title, "scopeLabel": LABEL,
         "totalCount": len(targets) if targets is not None else None, "eligibleCount": None, "unboundCount": None,
@@ -90,7 +97,9 @@ def task_view(db, identity, task_id):
         "unknownCount": value["unknownCount"], "scheduledAt": None, "startedAt": iso(item.send_started_at),
         "reason": reason, "createdAt": iso(item.created_at), "providerTaskId": value.get("providerTaskId"),
         "notifyAccounts": targets, "notifyOk": value.get("notifyOk"), "notifyFail": value.get("notifyFail"),
-        "deliveryMayBePartial": value.get("deliveryMayBePartial", True), "upstreamQueryAvailable": False}
+        "deliveryMayBePartial": value.get("deliveryMayBePartial", True), "upstreamQueryAvailable": True,
+        "diagnostics": evidence, "lastQueriedAt": value.get("lastQueriedAt"), "upstreamStatus": value.get("upstreamStatus"),
+        "deliveryFormat": json.loads(snapshot.audience).get("deliveryFormat")}
 
 
 def confirm(db, providers, identity, preview_id, data):
@@ -117,7 +126,8 @@ def confirm(db, providers, identity, preview_id, data):
         raise DomainError(403, "permission_denied", "发送权限已变化")
     article = manual.check_publication(db, live, snapshot.article_id, snapshot.published_revision, snapshot.publication_version)
     version = db.get(m.ArticleRevision, (article.id, article.published_revision))
-    details = delivery_details(version.title, version.content)
+    from .yiyi_publication import notification_details
+    details = notification_details(db, provider, live, article, version)
     reviewed = json.loads(snapshot.audience)
     if any(reviewed.get(key) != value for key, value in details.items()):
         raise DomainError(409, "yiyi_preview_format_changed", "发送排版或消息条数核对记录已变化，请重新同步核对后确认")
@@ -161,8 +171,13 @@ def confirm(db, providers, identity, preview_id, data):
     else:
         try:
             value = receipt(provider.send(live, binding, dispatch_id))
-        except Exception:
+        except YiyiRequestError as error:
             value = unknown()
+            value["diagnostics"] = [error.diagnostic]
+        except Exception as error:
+            value = unknown()
+            code = "yiyi_read_timeout" if isinstance(error, TimeoutError) else "yiyi_unexpected_error"
+            value["diagnostics"] = [diagnostic(code, source="local", stage="send")]
         status = value["status"]
     db.rollback()
     db.execute(text("BEGIN IMMEDIATE"))
@@ -177,3 +192,103 @@ def confirm(db, providers, identity, preview_id, data):
     record(db, live, "manual_yiyi.result", item.id)
     db.commit()
     return task_view(db, live, item.id)
+
+
+def refresh(db, provider, identity, task_id):
+    """查询原上游任务，持久化证据；任何分支都不创建发送任务或调用send。"""
+    item, snapshot = manual.task(db, identity, task_id)
+    if item.status in {"blocked", "cancelled", "scheduled"} or (item.status == "sending" and now() - item.send_started_at < 90):
+        return task_view(db, identity, task_id)
+    original = snapshot.result
+    value = json.loads(original) if original else unknown()
+    upstream_id = value.get("providerTaskId")
+    audience = json.loads(snapshot.audience)
+    binding = audience["binding"]
+    local_status = item.status
+    query_evidence = []
+    updates = {}
+    next_status = None
+    # 外部查询期间释放读事务；返回后重读原记录，防止覆盖并发确认或较新的查询结果。
+    db.rollback()
+    try:
+        if not upstream_id:
+            query_evidence = [diagnostic("yiyi_query_task_id_missing", source="query", stage="query")]
+        elif not getattr(provider, "connected", False):
+            query_evidence = [diagnostic("yiyi_query_unavailable", source="query", stage="query")]
+        elif audience.get("credentialFingerprint") and audience["credentialFingerprint"] != getattr(provider.client, "credential_fingerprint", None):
+            query_evidence = [diagnostic("yiyi_query_credential_changed", source="query", stage="query")]
+        elif audience.get("upstreamOrigin") and audience["upstreamOrigin"] != getattr(provider.client, "origin", None):
+            query_evidence = [diagnostic("yiyi_query_mismatch", source="query", stage="query")]
+        else:
+            manual.require_provider(provider)
+            remote = provider.query_task(identity, binding, upstream_id)
+            if remote is None:
+                query_evidence = [diagnostic("yiyi_query_not_found", source="query", stage="query")]
+            elif (not isinstance(remote, dict) or remote.get("taskId") != upstream_id
+                  or remote.get("contentId") != binding["contentId"]
+                  or type(remote.get("articleRevision")) is not int
+                  or remote["articleRevision"] != binding["articleRevision"]):
+                query_evidence = [diagnostic("yiyi_query_mismatch", source="query", stage="query")]
+            else:
+                remote_status = remote.get("status")
+                if remote_status not in {"pending", "blocked", "submitted", "done", "failed", "cancelled"}:
+                    query_evidence = [diagnostic("yiyi_protocol_error", source="query", stage="query")]
+                else:
+                    updates["upstreamStatus"] = remote_status
+                    candidate = receipt(remote)
+                    if candidate["status"] != "unknown":
+                        targets = value.get("notifyAccounts")
+                        consistent = (targets is None or set(targets) == set(candidate["notifyAccounts"]))
+                        # 原完整回执是不可擦除的证据；终态账号分区冲突只能记录，不能用查询静默改写。
+                        if targets is not None:
+                            consistent = consistent and set(value.get("notifyOk") or []) == set(candidate["notifyOk"])
+                            consistent = consistent and set(value.get("notifyFail") or []) == set(candidate["notifyFail"])
+                        consistent = consistent and not (local_status == "accepted" and candidate["status"] != "accepted")
+                        if consistent and audience.get("credentialFingerprint"):
+                            updates.update({key: item for key, item in candidate.items() if key != "diagnostics"})
+                            next_status = candidate["status"]
+                        elif not consistent:
+                            query_evidence = [diagnostic("yiyi_query_mismatch", source="query", stage="receipt")]
+                    if not query_evidence:
+                        if remote_status == "failed" or candidate["status"] == "partial":
+                            query_evidence = [delivery_diagnostic(remote, source="query", complete=True)]
+                        elif remote_status == "done" and candidate["status"] == "unknown":
+                            query_evidence = [delivery_diagnostic(remote, source="query")]
+                        else:
+                            context = getattr(remote, "diagnostic", {})
+                            code = ("yiyi_query_pending" if remote_status in {"pending", "submitted"} else
+                                    "yiyi_query_complete" if candidate["status"] != "unknown" else "yiyi_query_aggregate_only")
+                            query_evidence = [diagnostic(code, source="query", stage="query", http_status=context.get("httpStatus"),
+                                                        business_code=context.get("businessCode"), request_id=context.get("upstreamRequestId"))]
+                    if not audience.get("credentialFingerprint"):
+                        query_evidence.append(diagnostic("yiyi_query_legacy_context", source="query", stage="receipt"))
+                    targets = value.get("notifyAccounts")
+                    if targets is not None and type(remote.get("audienceCount")) is int and remote["audienceCount"] != len(targets):
+                        query_evidence.append(diagnostic("yiyi_query_audience_mismatch", source="query", stage="receipt"))
+    except YiyiRequestError as error:
+        query_evidence = [{**error.diagnostic, "source": "query"}]
+    except DomainError as error:
+        # 组织越权必须保持403，不能以查询失败掩盖授权错误。
+        if error.status == 403:
+            raise
+        query_evidence = [diagnostic("yiyi_query_unavailable", source="query", stage="query")]
+    except Exception:
+        query_evidence = [diagnostic("yiyi_unexpected_error", source="query", stage="query")]
+    db.rollback()
+    db.execute(text("BEGIN IMMEDIATE"))
+    item, snapshot = manual.task(db, identity, task_id)
+    if snapshot.result != original:
+        db.rollback()
+        return task_view(db, identity, task_id)
+    value.update(updates)
+    value["lastQueriedAt"] = iso(now())
+    value["diagnostics"] = [entry for entry in value.get("diagnostics", []) if entry.get("source") != "query"] + query_evidence
+    snapshot.result = json.dumps(value, ensure_ascii=False)
+    if next_status is not None:
+        item.status = next_status
+    attempt = db.scalar(select(m.DeliveryAttempt).where(m.DeliveryAttempt.dispatch_id == item.id))
+    if attempt is not None and next_status is not None:
+        attempt.status = next_status
+    record(db, identity, "manual_yiyi.query", item.id)
+    db.commit()
+    return task_view(db, identity, task_id)

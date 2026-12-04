@@ -5,6 +5,7 @@ import json
 import re
 from html import escape, unescape
 from html.parser import HTMLParser
+from urllib.parse import urlsplit
 from .errors import DomainError
 
 
@@ -95,6 +96,41 @@ def notification_document(title, html):
         "messageCount": 1 + count}
 
 
+def video_link_document(title, html, video_url):
+    """仅转换通知副本，网址作为普通正文，不生成video、a或额外卡片字段。"""
+    # 仅接受本项目已核实的消防媒体托管域名及视频路径，不能把任意HTTPS读回值变成对外观看网址。
+    try:
+        url = urlsplit(video_url)
+        valid = (isinstance(video_url, str) and len(video_url) <= 4096 and url.scheme == "https"
+                 and url.hostname == "media.wygzc.cn" and url.port in (None, 443)
+                 and url.path.startswith("/com/fire/video/") and url.path.endswith(".mp4")
+                 and not url.username and not url.password and not url.fragment
+                 and not any(ord(char) <= 32 or ord(char) == 127 or char in '<>"' for char in video_url))
+    except (ValueError, TypeError, AttributeError):
+        valid = False
+    if not valid:
+        raise DomainError(502, "yiyi_video_link_invalid", "上游视频网址无效，已停止发布或发送")
+    source = notification_document(title, html)
+    if source["attachmentType"] != "video":
+        raise DomainError(422, "yiyi_video_link_invalid", "仅视频通知可转换为视频网址")
+    parser = NotificationText()
+    parser.feed(source["bodyHtml"])
+    body = normalize_text("".join(parser.parts)) + "\n视频链接（点击观看）：\n" + video_url
+    text_value = "《" + source["title"] + "》\n正文：\n" + body
+    if len(text_value) > 1000:
+        raise DomainError(422, "yiyi_video_link_too_long", "标题、正文及视频网址合计超过1000个Unicode码点，请精简正文后重新发布；未发送通知")
+    return {"title": source["title"], "bodyHtml": "<p>" + escape(body, quote=False).replace("\n", "<br>") + "</p>",
+            "notificationText": text_value, "attachmentType": None, "messageCount": 1, "deliveryFormat": "video_link"}
+
+
+def uploaded_video_url(snapshot):
+    parser = NotificationText()
+    parser.feed(snapshot["bodyHtml"])
+    if len(parser.attachments) != 1 or parser.attachments[0]["type"] != "video":
+        raise DomainError(502, "yiyi_video_link_invalid", "上游草稿未返回唯一的视频地址，已停止发布或发送")
+    return parser.attachments[0]["src"]
+
+
 def delivery_details(title, html):
     document = notification_document(title, html)
     return {key: document[key] for key in ("notificationText", "attachmentType", "messageCount")}
@@ -119,8 +155,11 @@ def validate_notification(title, html):
 
 def content_fingerprint(title, summary, html):
     # 指纹包含发送布局，旧绑定无法证明未携带额外卡片，必须按新规则重新同步发布并核验。
+    parser = NotificationText()
+    parser.feed(html)
+    layout = "video-plain-text-link-v3" if any(item["type"] == "video" for item in parser.attachments) else "two-messages-normalized-text-v2"
     return hashlib.sha256(json.dumps({"title": title, "summary": summary, "bodyHtml": html,
-        "deliveryLayout": "two-messages-normalized-text-v2", "coverUrl": "", "linkUrl": "", "images": []}, ensure_ascii=False,
+        "deliveryLayout": layout, "coverUrl": "", "linkUrl": "", "images": []}, ensure_ascii=False,
         sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 

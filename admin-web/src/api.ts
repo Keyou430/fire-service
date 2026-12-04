@@ -15,8 +15,10 @@ export type DecisionView = components['schemas']['DecisionView']
 
 export type AuditPage = components['schemas']['AuditPage']
 
+export type YiyiDiagnostic = components['schemas']['YiyiDiagnostic']
+
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number, readonly requestId = '', readonly errorKey = '') {
+  constructor(message: string, readonly status: number, readonly requestId = '', readonly errorKey = '', readonly diagnostic?: YiyiDiagnostic) {
     super(message + (requestId ? '（请求编号：' + requestId + '）' : ''))
     this.name = 'ApiError'
   }
@@ -37,7 +39,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   if (!response.ok || result.code !== 200) {
     const id = response.headers.get('X-Request-Id') || result.requestId || ''
     throw new ApiError(result.msg || '请求失败，请稍后重试', response.status,
-      /^[a-f0-9]{32}$/i.test(id) ? id : '', typeof result.errorKey === 'string' ? result.errorKey : '')
+      /^[a-f0-9]{32}$/i.test(id) ? id : '', typeof result.errorKey === 'string' ? result.errorKey : '', result.diagnostic)
   }
   return result.data as T
 }

@@ -306,7 +306,8 @@ def cancel(db, identity, task_id):
 def refresh(db, provider, identity, task_id):
     item, snapshot = task(db, identity, task_id)
     if snapshot.scope == "configured":
-        return task_view(db, identity, task_id)  # The supplied contract has no upstream query endpoint.
+        from . import yiyi_configured_service
+        return yiyi_configured_service.refresh(db, provider, identity, task_id)
     if item.status not in {"unknown", "sending"}:
         return task_view(db, identity, item.id)
     if item.status == "sending" and now() - item.send_started_at < 90:

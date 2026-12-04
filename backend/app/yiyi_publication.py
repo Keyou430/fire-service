@@ -7,9 +7,10 @@ from . import models as m, manual_yiyi as manual
 from .audit import record
 from .errors import DomainError
 from .time import now
-from .yiyi_content import content_fingerprint, export_draft, validate_notification
+from .yiyi_content import content_fingerprint, export_draft, validate_notification, delivery_details, video_link_document, uploaded_video_url
 
-LEASE_SECONDS = 120
+# 覆盖草稿写入和等待上游响应的时限，避免大附件上传期间被并发请求接管。
+LEASE_SECONDS = 300
 
 
 def mismatch():
@@ -114,6 +115,22 @@ def stored_binding(db, provider, identity, item, version):
     raise DomainError(409, "yiyi_publication_unbound", "当前正式版需要同步核验，请点击同步并核对发送内容")
 
 
+def notification_details(db, provider, identity, item, version):
+    details = delivery_details(version.title, version.content)
+    if details["attachmentType"] != "video":
+        return details
+    row = row_for(db, provider, identity, item.id)
+    if row is None or row.phase != "verified" or not matches(row, item, version):
+        raise DomainError(409, "yiyi_preview_format_changed", "视频发送方式已变化，请重新同步核对视频网址")
+    snapshot = json.loads(row.snapshot or "{}")
+    if snapshot.get("deliveryFormat") != "video_link":
+        raise DomainError(409, "yiyi_preview_format_changed", "旧视频卡片核对结果已失效，请重新同步为视频网址")
+    document = video_link_document(version.title, version.content, snapshot.get("videoUrl"))
+    if snapshot.get("title") != document["title"] or markup(snapshot.get("bodyHtml")) != markup(document["bodyHtml"]):
+        mismatch()
+    return {key: document[key] for key in ("notificationText", "attachmentType", "messageCount", "deliveryFormat")}
+
+
 def ensure_binding(db, settings, provider, identities, identity, article_id, data):
     from .yiyi_fixed import PublishedBinding
     if identity.organization != provider.organization:
@@ -121,8 +138,13 @@ def ensure_binding(db, settings, provider, identities, identity, article_id, dat
     item = manual.check_publication(db, identity, article_id, data.publishedRevision, data.publicationVersion)
     version = db.get(m.ArticleRevision, (article_id, item.published_revision))
     validate_notification(version.title, version.content)
+    is_video = delivery_details(version.title, version.content)["attachmentType"] == "video"
     try:
-        return provider.binding(identity, item, version, db=db)
+        binding = provider.binding(identity, item, version, db=db)
+        row = row_for(db, provider, identity, article_id) if is_video else None
+        if is_video and (row is None or json.loads(row.snapshot or "{}").get("deliveryFormat") != "video_link"):
+            raise DomainError(409, "yiyi_publication_unbound", "视频通知须重新同步为普通网址后才能确认")
+        return binding
     except DomainError as error:
         if error.key != "yiyi_publication_unbound":
             raise
@@ -162,7 +184,7 @@ def ensure_binding(db, settings, provider, identities, identity, article_id, dat
             publication_version=data.publicationVersion, content_sha256=fingerprint,
             content_id=prior.contentId if prior else None, phase="new")
         db.add(row)
-    elif changed_target and row.phase not in {"saving", "publishing"}:
+    elif changed_target and row.phase not in {"saving", "publishing", "uploading_video"}:
         row.published_revision, row.publication_version = data.publishedRevision, data.publicationVersion
         row.content_sha256, row.snapshot, row.article_revision, row.phase = fingerprint, "", None, "new"
         row.prior_article_revision = None
@@ -192,6 +214,7 @@ def ensure_binding(db, settings, provider, identities, identity, article_id, dat
         return current
 
     pending_write = None
+    video_url = None
     try:
         if not row.content_id:
             row = checkpoint("creating")
@@ -216,9 +239,9 @@ def ensure_binding(db, settings, provider, identities, identity, article_id, dat
         remote = provider.client.read_content(row.content_id)
         if remote.get("id") != row.content_id:
             mismatch()
-        if changed_target and row.phase in {"saving", "publishing"}:
+        if changed_target and row.phase in {"saving", "publishing", "uploading_video"}:
             # 新正式版不能覆盖尚未核实的旧出站阶段；先只读消除旧操作的不确定性。
-            if row.phase == "saving":
+            if row.phase in {"saving", "uploading_video"}:
                 previous_draft = remote.get("draft")
                 if (not isinstance(previous_draft, dict) or not positive(previous_draft.get("draftRevision"))
                         or row.draft_revision is None or previous_draft["draftRevision"] <= row.draft_revision):
@@ -230,8 +253,52 @@ def ensure_binding(db, settings, provider, identities, identity, article_id, dat
             row = checkpoint("new", published_revision=data.publishedRevision,
                 publication_version=data.publicationVersion, content_sha256=fingerprint,
                 snapshot="", article_revision=None, prior_article_revision=None)
+        if is_video:
+            # 先上传取得正式媒体URL，再把通知副本保存为纯文字；阶段分开落盘，超时不盲目重复写入。
+            if row.phase not in {"uploading_video", "video_uploaded", "saving", "saved", "publishing"}:
+                draft = remote.get("draft")
+                if not isinstance(draft, dict) or not positive(draft.get("draftRevision")):
+                    mismatch()
+                row = checkpoint("uploading_video", draft_revision=draft["draftRevision"], snapshot="")
+                pending_write = "video_upload"
+                saved = provider.client.save_draft(row.content_id, draft_revision=row.draft_revision, **expected)
+                pending_write = None
+                uploaded_revision = saved.get("draftRevision")
+                if not positive(uploaded_revision):
+                    raise DomainError(502, "yiyi_sync_unknown", "视频上传版本尚未确认，请稍后核对；未发送通知")
+                remote = provider.client.read_content(row.content_id)
+                if remote.get("id") != row.content_id:
+                    mismatch()
+                uploaded = draft_snapshot(remote, expected, fixed_promo, uploaded_revision)
+                video_url = uploaded_video_url(uploaded)
+                row = checkpoint("video_uploaded", draft_revision=uploaded_revision,
+                    snapshot=json.dumps({"videoUrl": video_url}, ensure_ascii=False))
+            elif row.phase == "uploading_video":
+                draft = remote.get("draft")
+                if (not isinstance(draft, dict) or not positive(draft.get("draftRevision"))
+                        or row.draft_revision is None or draft["draftRevision"] <= row.draft_revision):
+                    raise DomainError(409, "yiyi_sync_unknown", "原视频上传结果尚未确认，请稍后核对；未重复上传或发送")
+                uploaded = draft_snapshot(remote, expected, fixed_promo)
+                video_url = uploaded_video_url(uploaded)
+                row = checkpoint("video_uploaded", draft_revision=draft["draftRevision"],
+                    snapshot=json.dumps({"videoUrl": video_url}, ensure_ascii=False))
+            else:
+                video_url = json.loads(row.snapshot or "{}").get("videoUrl")
+                if row.phase == "video_uploaded":
+                    uploaded = draft_snapshot(remote, expected, fixed_promo, row.draft_revision)
+                    if uploaded_video_url(uploaded) != video_url:
+                        mismatch()
+            document = video_link_document(version.title, version.content, video_url)
+            expected = {**expected, "body_html": document["bodyHtml"]}
+
+        def final_snapshot(remote, expected, fixed_promo, expected_revision=None):
+            snapshot = draft_snapshot(remote, expected, fixed_promo, expected_revision)
+            if is_video:
+                snapshot.update(videoUrl=video_url, deliveryFormat="video_link")
+            return snapshot
+
         if row.phase in {"saving", "saved", "publishing"}:
-            snapshot = draft_snapshot(remote, expected, fixed_promo,
+            snapshot = final_snapshot(remote, expected, fixed_promo,
                 row.draft_revision if row.phase in {"saved", "publishing"} else None)
             if row.phase == "saving":
                 draft_revision = remote["draft"]["draftRevision"]
@@ -264,7 +331,7 @@ def ensure_binding(db, settings, provider, identities, identity, article_id, dat
             remote = provider.client.read_content(row.content_id)
             if remote.get("id") != row.content_id:
                 mismatch()
-            snapshot = draft_snapshot(remote, expected, fixed_promo, saved_revision)
+            snapshot = final_snapshot(remote, expected, fixed_promo, saved_revision)
             row = checkpoint("saved", draft_revision=saved_revision, snapshot=json.dumps(snapshot, ensure_ascii=False))
         previous_published = remote.get("published")
         prior_revision = previous_published.get("articleRevision") if isinstance(previous_published, dict) else 0
@@ -282,7 +349,7 @@ def ensure_binding(db, settings, provider, identities, identity, article_id, dat
         if remote.get("id") != row.content_id:
             mismatch()
         snapshot = json.loads(row.snapshot)
-        if draft_snapshot(remote, expected, fixed_promo, row.draft_revision) != snapshot:
+        if final_snapshot(remote, expected, fixed_promo, row.draft_revision) != snapshot:
             mismatch()
         revision = published_revision(remote, snapshot, revision)
         if revision <= row.prior_article_revision:
@@ -301,7 +368,7 @@ def ensure_binding(db, settings, provider, identities, identity, article_id, dat
             current.owner, current.lease_until, current.updated_at = "", 0, now()
             from .yiyi_upstream import YiyiRejected
             if isinstance(error, YiyiRejected) and pending_write:
-                current.phase = {"create": "new", "save": "created", "publish": "saved"}[pending_write]
+                current.phase = {"create": "new", "video_upload": "created", "save": "video_uploaded" if is_video else "created", "publish": "saved"}[pending_write]
             current.error_code = error.key if isinstance(error, DomainError) else "yiyi_sync_unknown"
             record(db, identity, "yiyi.sync.interrupted", row_id)
             db.commit()

@@ -17,6 +17,9 @@ API = "/api/fire/admin/v1"
 
 
 class Channel:
+    origin = "https://example.test"
+    credential_fingerprint = "isolated-test-credential-context"
+
     def __init__(self):
         self.calls = []
         self.response = {"taskId": "remote-task", "status": "done", "audienceCount": 2,
@@ -274,3 +277,145 @@ def test_preview_rejects_historical_multiple_attachments(app, client, connected)
     response = preview(client, formal)
     assert response.status_code == 422 and response.json()['errorKey'] == 'article_attachment_limit'
     assert not channel.calls
+
+
+def test_failed_receipt_has_explicit_missing_detail_code_and_persists_query_evidence(app, client, connected):
+    formal, channel, _ = connected
+    channel.response |= {"status": "failed", "notifyOk": [], "notifyFail": ["account-a", "account-b"]}
+    first = confirm(client, preview(client, formal).json()["data"]["id"]).json()["data"]
+    assert first["diagnostics"][0]["code"] == "yiyi_delivery_failed_detail_missing"
+    assert first["upstreamQueryAvailable"] is True
+    queries = []
+    def find_task(content_id, task_id):
+        queries.append((content_id, task_id))
+        return {"taskId": task_id, "contentId": content_id, "articleRevision": 7, "status": "failed",
+                "audienceCount": 0, "errorMsg": "邑邑通知失败: 13812345678"}
+    channel.find_task = find_task
+    value = client.post(API + f"/manual-yiyi/tasks/{first['id']}/refresh", json={}).json()["data"]
+    assert queries == [("cnt_verified", "remote-task")] and len(channel.calls) == 1
+    assert value["status"] == "failed" and value["failedCount"] == 2 and value["totalCount"] == 2
+    assert value["upstreamStatus"] == "failed" and value["lastQueriedAt"]
+    diagnostic = next(d for d in value["diagnostics"] if d["source"] == "query")
+    assert diagnostic["code"] == "yiyi_delivery_failed_detail_missing"
+    assert "13812345678" not in json.dumps(value)
+    assert "邑邑通知失败" in diagnostic["upstreamMessage"]
+    persisted = client.get(API + f"/manual-yiyi/tasks/{first['id']}").json()["data"]
+    assert persisted["diagnostics"] == value["diagnostics"]
+    assert persisted["notifyFail"] == ["account-a", "account-b"]
+    with app.state.database() as db:
+        assert db.scalar(select(func.count()).select_from(m.DeliveryAttempt)) == 1
+
+
+@pytest.mark.parametrize("change", [{"taskId": "other"}, {"contentId": "other"}, {"articleRevision": 8}])
+def test_task_query_rejects_cross_task_content_and_revision(client, connected, change):
+    formal, channel, _ = connected
+    channel.response |= {"status": "failed", "notifyOk": [], "notifyFail": ["account-a", "account-b"]}
+    first = confirm(client, preview(client, formal).json()["data"]["id"]).json()["data"]
+    channel.find_task = lambda *args: {"taskId": "remote-task", "contentId": "cnt_verified", "articleRevision": 7,
+                                     "status": "done", **change}
+    result = client.post(API + f"/manual-yiyi/tasks/{first['id']}/refresh", json={}).json()["data"]
+    assert result["status"] == "failed" and result["acceptedCount"] == 0 and result["failedCount"] == 2
+    assert any(d["code"] == "yiyi_query_mismatch" for d in result["diagnostics"])
+    assert len(channel.calls) == 1
+
+
+def test_task_query_without_complete_receipt_cannot_turn_unknown_into_success(client, connected):
+    formal, channel, _ = connected
+    channel.response = {"taskId": "remote-task", "status": "done", "deduped": True}
+    first = confirm(client, preview(client, formal).json()["data"]["id"]).json()["data"]
+    channel.find_task = lambda *args: {"taskId": "remote-task", "contentId": "cnt_verified", "articleRevision": 7,
+                                     "status": "done", "audienceCount": 2}
+    value = client.post(API + f"/manual-yiyi/tasks/{first['id']}/refresh", json={}).json()["data"]
+    assert value["status"] == "unknown" and value["notifyOk"] is None and value["upstreamStatus"] == "done"
+    assert any(d["code"] == "yiyi_receipt_incomplete" for d in value["diagnostics"])
+    assert len(channel.calls) == 1
+
+
+def test_query_failure_preserves_original_failure_and_never_resends(client, connected):
+    from app.yiyi_diagnostics import diagnostic, YiyiRequestError
+    formal, channel, _ = connected
+    channel.response |= {"status": "failed", "notifyOk": [], "notifyFail": ["account-a", "account-b"]}
+    first = confirm(client, preview(client, formal).json()["data"]["id"]).json()["data"]
+    def fail(*args):
+        raise YiyiRequestError("yiyi_upstream_error", "查询失败", diagnostic("yiyi_read_timeout", source="query", stage="query"))
+    channel.find_task = fail
+    value = client.post(API + f"/manual-yiyi/tasks/{first['id']}/refresh", json={}).json()["data"]
+    assert value["status"] == "failed" and value["failedCount"] == 2
+    assert any(d["code"] == "yiyi_read_timeout" and d["source"] == "query" for d in value["diagnostics"])
+    assert len(channel.calls) == 1
+
+
+def test_send_exception_preserves_safe_error_category_not_exception_text(client, connected):
+    from app.yiyi_diagnostics import diagnostic, YiyiRequestError
+    formal, channel, _ = connected
+    channel.response = YiyiRequestError("yiyi_upstream_error", "请求失败", diagnostic("yiyi_connect_error", source="send", stage="send"))
+    first = confirm(client, preview(client, formal).json()["data"]["id"]).json()["data"]
+    assert first["status"] == "unknown" and first["diagnostics"][0]["code"] == "yiyi_connect_error"
+    assert first["providerTaskId"] is None
+    value = client.post(API + f"/manual-yiyi/tasks/{first['id']}/refresh", json={}).json()["data"]
+    assert any(d["code"] == "yiyi_query_task_id_missing" for d in value["diagnostics"])
+    assert len(channel.calls) == 1
+
+
+def test_refresh_cannot_erase_previously_confirmed_successful_accounts(client, connected):
+    formal, channel, _ = connected
+    channel.response |= {"status":"done", "notifyOk":["account-a"], "notifyFail":["account-b"]}
+    first = confirm(client, preview(client, formal).json()["data"]["id"]).json()["data"]
+    channel.find_task = lambda *args: {"taskId":"remote-task", "contentId":"cnt_verified", "articleRevision":7,
+        "status":"failed", "audienceCount":2, "notifyAccounts":["account-a","account-b"], "notifyOk":[], "notifyFail":["account-a","account-b"]}
+    value = client.post(API + f"/manual-yiyi/tasks/{first['id']}/refresh", json={}).json()["data"]
+    assert value["status"] == "partial" and value["notifyOk"] == ["account-a"]
+    assert any(d["code"]=="yiyi_query_mismatch" for d in value["diagnostics"])
+    assert len(channel.calls)==1
+
+
+def test_refresh_complete_matching_receipt_can_resolve_unknown_without_resend(client, connected):
+    formal, channel, _ = connected
+    channel.response = {"taskId":"remote-task", "status":"done", "deduped":True}
+    first = confirm(client, preview(client, formal).json()["data"]["id"]).json()["data"]
+    channel.find_task = lambda *args: Channel().response | {"contentId":"cnt_verified", "articleRevision":7}
+    value = client.post(API + f"/manual-yiyi/tasks/{first['id']}/refresh", json={}).json()["data"]
+    assert value["status"] == "accepted" and value["acceptedCount"] == 2
+    assert value["notifyOk"] == ["account-a","account-b"] and len(channel.calls)==1
+
+
+def test_query_respects_actor_ownership_before_network(app, client, connected):
+    formal, channel, _ = connected
+    first = confirm(client, preview(client, formal).json()["data"]["id"]).json()["data"]
+    channel.find_task = lambda *args: pytest.fail("Cross-actor query must not call upstream")
+    with app.state.database.begin() as db:
+        db.get(m.Dispatch, first["id"]).created_by = "other-actor"
+    assert client.post(API + f"/manual-yiyi/tasks/{first['id']}/refresh", json={}).status_code == 404
+    assert len(channel.calls)==1
+
+
+def test_changed_credential_context_blocks_query_before_network(client, connected):
+    formal, channel, _ = connected
+    first = confirm(client, preview(client, formal).json()["data"]["id"]).json()["data"]
+    channel.credential_fingerprint = "another-context"
+    channel.find_task = lambda *args: pytest.fail("Changed principal must not query the original task")
+    value = client.post(API + f"/manual-yiyi/tasks/{first['id']}/refresh", json={}).json()["data"]
+    assert value["status"] == "accepted" and value["acceptedCount"] == 2
+    assert any(d["code"]=="yiyi_query_credential_changed" for d in value["diagnostics"])
+    assert len(channel.calls)==1
+
+
+def test_conflicting_terminal_partition_cannot_be_rewritten_as_success(client, connected):
+    formal, channel, _ = connected
+    channel.response |= {"status":"done", "notifyOk":["account-a"], "notifyFail":["account-b"]}
+    first = confirm(client, preview(client, formal).json()["data"]["id"]).json()["data"]
+    channel.find_task = lambda *args: Channel().response | {"contentId":"cnt_verified", "articleRevision":7}
+    value = client.post(API + f"/manual-yiyi/tasks/{first['id']}/refresh", json={}).json()["data"]
+    assert value["status"]=="partial" and value["notifyOk"]==["account-a"] and value["notifyFail"]==["account-b"]
+    assert any(d["code"]=="yiyi_query_mismatch" for d in value["diagnostics"])
+
+
+def test_query_disabled_provider_keeps_safe_unavailable_reason_without_losing_send_receipt(app, client, connected):
+    from app.yiyi_fixed import MissingConfiguredYiyi
+    formal, channel, _ = connected
+    first = confirm(client, preview(client, formal).json()["data"]["id"]).json()["data"]
+    app.state.providers.manual_yiyi = MissingConfiguredYiyi()
+    value = client.post(API + f"/manual-yiyi/tasks/{first['id']}/refresh", json={}).json()["data"]
+    assert value["status"]=="accepted" and value["acceptedCount"]==2
+    assert any(d["code"]=="yiyi_query_unavailable" for d in value["diagnostics"])
+    assert len(channel.calls)==1

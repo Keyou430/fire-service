@@ -351,3 +351,31 @@ def test_confirmed_old_publish_is_resolved_before_syncing_new_local_version(clie
     assert preview(client, new).status_code == 200
     assert actions(upstream).count("create") == 1 and actions(upstream).count("publish") == 2
     assert "send" not in actions(upstream)
+
+
+def test_slow_draft_upload_keeps_its_lease_after_the_previous_120_seconds(app, client, auto, monkeypatch):
+    from app import yiyi_publication as synchronization
+    formal, upstream = auto
+    clock = [synchronization.now()]
+    monkeypatch.setattr(synchronization, "now", lambda: clock[0])
+    entered, release = Event(), Event()
+    def after(action):
+        if action == "save":
+            entered.set()
+            assert release.wait(15)
+    upstream.after = after
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(preview, client, formal)
+        try:
+            assert entered.wait(10)
+            clock[0] += 121
+            second = preview(client, formal)
+            assert second.status_code == 409
+            assert second.json()["errorKey"] == "yiyi_sync_busy"
+        finally:
+            release.set()
+        assert first.result(15).status_code == 200
+    assert actions(upstream).count("create") == 1
+    assert actions(upstream).count("save") == 1
+    assert actions(upstream).count("publish") == 1
+    assert "send" not in actions(upstream)

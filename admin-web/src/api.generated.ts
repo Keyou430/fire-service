@@ -1742,6 +1742,30 @@ export interface components {
              */
             confirm: true;
         };
+        /** YiyiDiagnostic */
+        YiyiDiagnostic: {
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "send" | "query" | "local";
+            /** Stage */
+            stage: string;
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /** Httpstatus */
+            httpStatus?: number | null;
+            /** Businesscode */
+            businessCode?: number | null;
+            /** Upstreamcode */
+            upstreamCode?: string | null;
+            /** Upstreammessage */
+            upstreamMessage?: string | null;
+            /** Upstreamrequestid */
+            upstreamRequestId?: string | null;
+        };
         /** YiyiMember */
         YiyiMember: {
             /** Id */
@@ -1817,6 +1841,8 @@ export interface components {
             attachmentType?: ("image" | "video") | null;
             /** Messagecount */
             messageCount?: number | null;
+            /** Deliveryformat */
+            deliveryFormat?: "video_link" | null;
             /** Scheduledat */
             scheduledAt?: string | null;
         };
@@ -1882,6 +1908,14 @@ export interface components {
              * @default false
              */
             upstreamQueryAvailable: boolean;
+            /** Deliveryformat */
+            deliveryFormat?: "video_link" | null;
+            /** Diagnostics */
+            diagnostics?: components["schemas"]["YiyiDiagnostic"][];
+            /** Lastqueriedat */
+            lastQueriedAt?: string | null;
+            /** Upstreamstatus */
+            upstreamStatus?: string | null;
         };
     };
     responses: never;

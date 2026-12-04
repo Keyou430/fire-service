@@ -42,7 +42,7 @@ def test_request_contracts(monkeypatch):
         assert request.headers["token"] == "secret"
         assert request.headers["content-type"] == "application/json"
         assert json.loads(request.content) == body
-        assert request.extensions["timeout"]["read"] == 20
+        assert request.extensions["timeout"]["read"] == (120 if method == "PUT" else 20)
 
 
 def test_deduped_response_is_unchanged():
@@ -160,3 +160,70 @@ def test_explicit_authentication_rejection_is_distinct_from_unknown_timeout():
     with pytest.raises(YiyiRejected) as error:
         client.create_draft(title="新内容")
     assert "private" not in str(error.value)
+
+
+def test_draft_upload_has_longer_write_and_read_deadlines_without_changing_send():
+    calls = []
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json={"code": 200, "data": {"id": "content", "draftRevision": 2}})
+    client = YiyiUpstreamClient("https://example.test", "private-token", httpx.MockTransport(handler))
+    client.create_draft(title="标题")
+    client.read_content("content")
+    client.save_draft("content", draft_revision=1, title="标题", summary="摘要",
+                      body_html='<p>正文</p><video controls src="data:video/mp4;base64,QQ=="></video>')
+    client.publish("content", draft_revision=2)
+    client.send("content", article_revision=1, idempotency_key="one-send-only")
+    assert len(calls) == 5
+    for index, request in enumerate(calls):
+        expected = {"connect": 20, "read": 120, "write": 120, "pool": 20} if index == 2 else {"connect": 20, "read": 20, "write": 20, "pool": 20}
+        assert request.extensions["timeout"] == expected
+
+
+@pytest.mark.parametrize("timeout_type", [httpx.WriteTimeout, httpx.ReadTimeout])
+def test_draft_upload_timeout_is_clear_sanitized_and_never_retried(timeout_type):
+    calls = []
+    def handler(request):
+        calls.append(request)
+        raise timeout_type("private-token private-body", request=request)
+    client = YiyiUpstreamClient("https://example.test", "private-token", httpx.MockTransport(handler))
+    with pytest.raises(DomainError) as error:
+        client.save_draft("content", draft_revision=1, title="标题", summary="摘要", body_html="<p>正文</p>")
+    assert error.value.key == "yiyi_draft_upload_timeout"
+    assert "未发送通知" in str(error.value)
+    assert "private" not in str(error.value)
+    assert error.value.__suppress_context__
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("status,code,expected", [(401,401,"yiyi_auth_rejected"),(403,403,"yiyi_permission_rejected"),
+    (200,500,"yiyi_business_error"),(500,None,"yiyi_http_error")])
+def test_error_preserves_sanitized_protocol_evidence(status, code, expected):
+    response = httpx.Response(status, json={"code":code,"msg":"视频链接无效 token=private-token https://media.test/a?sign=private-sign"},
+                              headers={"x-request-id":"upstream-request-123"})
+    client = YiyiUpstreamClient("https://example.test", "private-token", httpx.MockTransport(lambda request:response))
+    with pytest.raises(DomainError) as error:
+        client.send("id",article_revision=1,idempotency_key="one-key")
+    diagnostic = error.value.diagnostic
+    assert diagnostic["code"] == expected and diagnostic["stage"] == "send"
+    assert diagnostic["httpStatus"] == status and diagnostic["businessCode"] == code
+    assert diagnostic["upstreamRequestId"] == "upstream-request-123"
+    assert "视频链接无效" in diagnostic["upstreamMessage"]
+    assert "private" not in json.dumps(diagnostic) and "https://" not in json.dumps(diagnostic)
+
+
+def test_documented_task_lookup_is_paginated_get_and_does_not_send_or_leak_credentials():
+    calls=[]
+    def handler(request):
+        calls.append(request)
+        page=int(request.url.params["page"])
+        rows=[{"taskId":"other-"+str(n)} for n in range(100)] if page==1 else [{"taskId":"wanted","contentId":"cnt_one","articleRevision":1,"status":"failed"}]
+        return httpx.Response(200,json={"code":200,"data":{"total":101,"list":rows}})
+    client=YiyiUpstreamClient("https://example.test","private-token",httpx.MockTransport(handler))
+    assert client.find_task("cnt_one","wanted")["taskId"] == "wanted"
+    assert len(calls)==2
+    for request in calls:
+        assert request.method=="GET" and request.url.path=="/v1/api/fire/content/send/tasks"
+        assert request.url.params["contentId"]=="cnt_one" and request.url.params["status"]=="all"
+        assert request.headers["token"]=="private-token" and request.content==b""
+        assert "private-token" not in str(request.url)

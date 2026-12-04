@@ -74,6 +74,7 @@ class YiyiPreviewView(Contract):
     notificationText: str | None = None
     attachmentType: Literal["image", "video"] | None = None
     messageCount: int | None = None
+    deliveryFormat: Literal["video_link"] | None = None
     scheduledAt: str | None = None
 
 
@@ -88,6 +89,18 @@ class YiyiReceipt(Contract):
     failedCount: int = Field(ge=0)
     unknownCount: int = Field(ge=0)
     providerTaskId: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+class YiyiDiagnostic(Contract):
+    source: Literal["send", "query", "local"]
+    stage: str
+    code: str
+    message: str
+    httpStatus: int | None = None
+    businessCode: int | None = None
+    upstreamCode: str | None = None
+    upstreamMessage: str | None = None
+    upstreamRequestId: str | None = None
 
 
 class YiyiTaskView(Contract):
@@ -114,6 +127,10 @@ class YiyiTaskView(Contract):
     notifyFail: list[str] | None = None
     deliveryMayBePartial: bool = False
     upstreamQueryAvailable: bool = False
+    deliveryFormat: Literal["video_link"] | None = None
+    diagnostics: list[YiyiDiagnostic] = Field(default_factory=list)
+    lastQueriedAt: str | None = None
+    upstreamStatus: str | None = None
 
 
 class YiyiTaskPage(Contract):

@@ -55,6 +55,17 @@ class ConfiguredYiyi:
         return self.client.send(value.contentId, article_revision=value.articleRevision, idempotency_key=key)
 
 
+    def query_task(self, identity, binding, task_id):
+        value = PublishedBinding.model_validate(binding)
+        if value.organization != identity.organization or value.organization != self.organization:
+            raise DomainError(403, "yiyi_organization_denied", "邑邑渠道单位不匹配")
+        from .yiyi_diagnostics import diagnostic, YiyiRequestError
+        if not callable(getattr(self.client, "find_task", None)):
+            raise YiyiRequestError("yiyi_query_unavailable", "当前渠道未接入任务查询",
+                                   diagnostic("yiyi_query_unavailable", source="query", stage="query"))
+        return self.client.find_task(value.contentId, task_id)
+
+
 class MissingConfiguredYiyi:
     configured_recipients = True
     connected = False
@@ -82,7 +93,7 @@ def configured_yiyi(settings):
 def publish_existing(db, settings, identity, local_article_id, content_id, draft_revision, client):
     """Explicit maintenance operation for a KNOWN upstream ID, never called by send.
 
-    The supplied contract does not define create or task-query APIs. A successful
+    This explicit known-ID maintenance path does not create or query send tasks. A successful
     save/publish returns a binding for operator approval; no configuration file,
     local article or recipient list is silently rewritten.
     """
@@ -96,6 +107,10 @@ def publish_existing(db, settings, identity, local_article_id, content_id, draft
     revision, publication_version = item.published_revision, item.publication_version
     version = db.get(m.ArticleRevision, (item.id, revision))
     fingerprint = content_fingerprint(version.title, version.summary, version.content)
+    from .yiyi_content import delivery_details
+    if delivery_details(version.title, version.content)["attachmentType"] == "video":
+        # 旧维护入口没有两阶段上传状态，禁止继续发布会触发视频卡片的旧通知格式。
+        raise DomainError(409, "yiyi_video_link_requires_sync", "视频通知请使用管理页同步并核对视频网址；旧维护入口不会发布视频卡片")
     draft = export_draft(db, settings, identity, version)
     draft["fixed_promo"] = item.kind == "notice"
     # 保存、发布、发送是三个独立动作；只有两次上游返回的真实版本都有效才生成绑定。

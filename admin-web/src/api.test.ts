@@ -24,3 +24,9 @@ describe('safe API error references', () => {
     await expect(api('/session')).rejects.toMatchObject({requestId:'',message:'无权限'})
   })
 })
+
+it('preserves a sanitized diagnostic on API errors', async () => {
+  const diagnostic = { source: 'query', stage: 'lookup', code: 'QUERY_FAILED', message: '查询失败', httpStatus: 502, businessCode: null, upstreamCode: null, upstreamMessage: null, upstreamRequestId: null }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ code: 502, msg: '查询失败', errorKey: 'query_failed', diagnostic }), { status: 502 })))
+  await expect(api('/manual-yiyi/tasks/task-a/refresh')).rejects.toMatchObject({ status: 502, errorKey: 'query_failed', diagnostic })
+})

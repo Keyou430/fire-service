@@ -23,6 +23,11 @@ class RequestLog:
         key = getattr(request.state, "error_key", "")
         if key:
             payload["errorKey"] = key
+        evidence = getattr(request.state, "yiyi_diagnostic", None)
+        if isinstance(evidence, dict):
+            # 只记录本地生成的协议元数据，关联本地请求号；不记录正文、媒体URL或上游原文。
+            payload["upstreamError"] = {key: evidence.get(key) for key in
+                ("code", "stage", "httpStatus", "businessCode", "upstreamCode", "upstreamRequestId")}
         # Only values created by the application above enter the log, not exception text or URL parameters.
         record = logging.LogRecord("fire.requests", logging.INFO, "", 0, json.dumps(payload, ensure_ascii=False), (), None)
         with self.lock:

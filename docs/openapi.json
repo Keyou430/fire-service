@@ -4542,6 +4542,95 @@
         ],
         "title": "YiyiConfirmInput"
       },
+      "YiyiDiagnostic": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "send",
+              "query",
+              "local"
+            ],
+            "title": "Source"
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "httpStatus": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Httpstatus"
+          },
+          "businessCode": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Businesscode"
+          },
+          "upstreamCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upstreamcode"
+          },
+          "upstreamMessage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upstreammessage"
+          },
+          "upstreamRequestId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upstreamrequestid"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source",
+          "stage",
+          "code",
+          "message"
+        ],
+        "title": "YiyiDiagnostic"
+      },
       "YiyiMember": {
         "properties": {
           "id": {
@@ -4793,6 +4882,18 @@
             ],
             "title": "Messagecount"
           },
+          "deliveryFormat": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "video_link"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deliveryformat"
+          },
           "scheduledAt": {
             "anyOf": [
               {
@@ -5016,6 +5117,47 @@
             "type": "boolean",
             "title": "Upstreamqueryavailable",
             "default": false
+          },
+          "deliveryFormat": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "video_link"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deliveryformat"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/components/schemas/YiyiDiagnostic"
+            },
+            "type": "array",
+            "title": "Diagnostics"
+          },
+          "lastQueriedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastqueriedat"
+          },
+          "upstreamStatus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upstreamstatus"
           }
         },
         "additionalProperties": false,

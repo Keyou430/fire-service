@@ -62,7 +62,7 @@ def test_create_and_save_reject_multiple_attachments_without_changing_draft(app,
 
 
 @pytest.mark.parametrize('kind', ['news', 'notice'])
-@pytest.mark.parametrize('media', ['image', 'video'])
+@pytest.mark.parametrize('media', ['image'])
 def test_single_attachment_is_publishable_and_exported_as_exactly_text_plus_attachment(app, client, attachments, kind, media):
     app.state.test_identity.permissions.add('fire.content.send')
     draft = client.post(API + '/articles', json={'title': '单附件通知', 'content': '<p>完整正文</p>' + attachments[media], 'kind': kind}).json()['data']
@@ -116,3 +116,14 @@ def test_historical_multiple_attachments_block_publish_and_schedule_until_repair
         'revision': loaded['revision'], 'publicationVersion': loaded['publicationVersion']})
     assert repaired.status_code == 200
     assert publish(client, repaired.json()['data']).status_code == 200
+
+
+def test_legacy_maintenance_cannot_publish_a_video_card(app, client, attachments):
+    app.state.test_identity.permissions.add('fire.content.send')
+    draft=client.post(API+'/articles',json={'title':'视频网址','content':'<p>正文</p>'+attachments['video']}).json()['data']
+    formal=publish(client,draft).json()['data']
+    upstream=YiyiUpstreamClient('https://example.test','fake-token',httpx.MockTransport(lambda request:pytest.fail('No legacy video write')))
+    identity=Identity('tester','org-a',frozenset({'fire.content.publish','fire.content.send'}),'p1','csrf')
+    with app.state.database() as db,pytest.raises(DomainError) as failure:
+        publish_existing(db,app.state.settings,identity,formal['id'],'cnt_known',4,upstream)
+    assert failure.value.key=='yiyi_video_link_requires_sync'

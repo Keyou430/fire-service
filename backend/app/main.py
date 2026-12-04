@@ -86,8 +86,13 @@ def create_app(settings=None, providers=None):
     @application.exception_handler(DomainError)
     async def domain_error(request, error):
         request.state.error_key = error.key
-        return JSONResponse({"code": error.status, "msg": error.message, "errorKey": error.key,
-                             "requestId": getattr(request.state, "request_id", "")}, error.status)
+        payload = {"code": error.status, "msg": error.message, "errorKey": error.key,
+                   "requestId": getattr(request.state, "request_id", "")}
+        from .yiyi_diagnostics import YiyiRequestError
+        if isinstance(error, YiyiRequestError):
+            payload["diagnostic"] = error.diagnostic
+            request.state.yiyi_diagnostic = error.diagnostic
+        return JSONResponse(payload, error.status)
 
     @application.exception_handler(RequestValidationError)
     async def validation_error(request, error):
