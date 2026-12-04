@@ -61,7 +61,7 @@ test('business token changes while authorization is pending block requests', asy
 });
 
 function storedSession(overrides = {}) {
-  return { origin: 'http://192.0.2.10:8767', accessToken: 'saved-preview', expiresAt: new Date(Date.now() + 600000).toISOString(), ...overrides };
+  return { origin: 'http://192.0.2.10:8767', accessToken: 'saved-preview', inviteCode: invite, expiresAt: new Date(Date.now() + 600000).toISOString(), ...overrides };
 }
 test('valid cached session is reused on repeated entry without exchanging the one-time code', async () => {
   const session = storedSession(), h = harness({ session });
@@ -182,4 +182,37 @@ test('preview network failures remain retryable errors instead of login or resca
     assert.equal(require(path.join(root, 'utils/fireDisplay.js')).getFireErrorState(error).status, 'error');
     return true;
   });
+});
+
+
+for (const previousInvite of [undefined, 'b'.repeat(24)]) {
+  test('fresh QR replaces ' + (previousInvite ? 'a different invitation session' : 'a legacy cached session') + ' after reader restart', async () => {
+    const h = harness({ session: storedSession({ inviteCode: previousInvite }), hold: true });
+    const options = { firePreviewOrigin: h.origin, firePreviewCode: invite };
+    const initializing = h.api.initializeFireDevicePreview(options);
+    assert.equal(h.requests.length, 1);
+    assert.equal(h.requests[0].method, 'POST');
+    assert.deepEqual(h.requests[0].data, { code: invite });
+    assert.equal(h.store.fireDevicePreviewSession, undefined);
+    h.finish();
+    await initializing;
+    await h.api.getFireNewsList();
+    assert.equal(h.requests[1].header.Authorization, 'Bearer preview');
+    await h.api.initializeFireDevicePreview(options);
+    await h.api.getFireNewsList();
+    assert.equal(h.requests.filter(request => request.method === 'POST').length, 1);
+    assert.equal(h.requests.length, 3);
+    assert.equal(h.store.token, 'business');
+  });
+}
+test('failed replacement QR exchange cannot reuse the previous cached session', async () => {
+  const h = harness({ session: storedSession({ inviteCode: 'b'.repeat(24) }), hold: true });
+  const initializing = h.api.initializeFireDevicePreview({ firePreviewOrigin: h.origin, firePreviewCode: invite });
+  assert.equal(h.requests.length, 1);
+  h.requests[0].success({ statusCode: 401, data: { code: 401 } });
+  await initializing;
+  await assert.rejects(h.api.getFireNewsList(), error => error.code === 'FIRE_PREVIEW_AUTH_REQUIRED');
+  assert.equal(h.store.fireDevicePreviewSession, undefined);
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.store.token, 'business');
 });

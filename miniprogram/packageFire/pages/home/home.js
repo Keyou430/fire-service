@@ -1,5 +1,5 @@
 const { Config } = require('../../../config.js');
-const { getDailyFireNews, getFireNotices } = require('../../../utils/fireApi.js');
+const { getDailyFireNews, getFireNotices, initializeFireDevicePreview } = require('../../../utils/fireApi.js');
 const { FIRE_FLOORS, buildFirePath, buildFireLoginPath } = require('../../../utils/fireNavigation.js');
 const { getFireBusinessDate, decorateFireCaseHtml, getFireErrorState, buildDailyFireCard, buildFireStateCard, splitFireArticle } = require('../../../utils/fireDisplay.js');
 
@@ -11,6 +11,10 @@ Page({
     status: 'loading',
     message: '',
     news: buildFireStateCard({ code: 'FIRE_NOT_CONFIGURED' })
+  },
+  onLoad(options = {}) {
+    if ((options.firePreviewOrigin !== undefined || options.firePreviewCode !== undefined)
+        && typeof initializeFireDevicePreview === 'function') initializeFireDevicePreview(options);
   },
   onShow() { this.loadDailyNews(); this.loadNotices(); },
   onHide() { if (this._noticesTimer) clearTimeout(this._noticesTimer); this._requestVersion = (this._requestVersion || 0) + 1; this._noticesVersion = (this._noticesVersion || 0) + 1; },

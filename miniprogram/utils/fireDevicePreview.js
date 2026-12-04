@@ -37,7 +37,9 @@ function initializeFireDevicePreview(options = {}) {
   initialization = (async () => {
     const token = wx.getStorageSync('token');
     const validParameters = validOrigin(origin) && typeof code === 'string' && /^[A-Za-z0-9_-]{24,128}$/.test(code);
-    if (validParameters && validSession(wx.getStorageSync(SESSION_KEY), origin, token)) return;
+    const cached = wx.getStorageSync(SESSION_KEY);
+    // 新二维码必须重新换票；仅同一码重入才复用，避免服务重启后继续使用旧会话。
+    if (validParameters && validSession(cached, origin, token) && cached.inviteCode === code) return;
     if (typeof wx.removeStorageSync === 'function') wx.removeStorageSync(SESSION_KEY);
     else wx.setStorageSync(SESSION_KEY, null);
     if (!validParameters) throw previewError('预览参数无效');
@@ -52,7 +54,7 @@ function initializeFireDevicePreview(options = {}) {
     if (token !== wx.getStorageSync('token')) throw previewError('登录状态已变化');
     if (!validSession(session, origin, token)) throw previewError('预览授权无效');
     if (current !== generation) throw previewError('预览授权已被替换');
-    wx.setStorageSync(SESSION_KEY, { origin: session.origin, accessToken: session.accessToken, expiresAt: session.expiresAt });
+    wx.setStorageSync(SESSION_KEY, { origin: session.origin, accessToken: session.accessToken, expiresAt: session.expiresAt, inviteCode: code });
   })().catch(error => { if (current === generation) initializationError = error; });
   return initialization;
 }

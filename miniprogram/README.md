@@ -37,6 +37,6 @@ fireLocalTestSession 仅为既有开发者工具 loopback 门禁，不提供任�
 
 ## 开发版真机只读预览（2026.12.03）
 
-`fireDevicePreview.js` 只在 develop 环境接收显式 `firePreviewOrigin` 和一次性 `firePreviewCode`；入口位于消防资讯列表 onLoad。无参数时不自动连接本机服务，trial/release 忽略预览会话。服务端测试入口及启动条件见 [预览说明](../docs/device-preview.md)。
+`fireDevicePreview.js` 只在 develop 环境接收显式 `firePreviewOrigin` 和一次性 `firePreviewCode`；入口位于消防专区首页或资讯列表 onLoad。无参数时不自动连接本机服务，trial/release 忽略预览会话。服务端测试入口及启动条件见 [预览说明](../docs/device-preview.md)。
 
 预览授权与宿主微信登录不是一套凭证。邀请码已使用/到期、会话失效时显示“需要重新扫码预览”，不再显示无效的微信登录按钮；真实业务401/403保持原登录/权限提示。相应错误码 `FIRE_PREVIEW_AUTH_REQUIRED` 进入脱敏消防日志。每个账号/设备单独生成新二维码，历史二维码不随版本交付。

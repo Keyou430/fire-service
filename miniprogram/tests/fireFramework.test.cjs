@@ -317,3 +317,25 @@ test('preview packaging excludes local test evidence and documentation without r
   assert.equal(ignoredFolders.includes('packageFire'), false);
   assert.equal(ignoredFolders.includes('utils'), false);
 });
+
+
+test('home preview entry initializes authorization before loading its content', async () => {
+  const events = [];
+  const options = { firePreviewOrigin: 'http://192.0.2.10:8768', firePreviewCode: 'a'.repeat(24) };
+  const h = harness({ api: {
+    initializeFireDevicePreview(value) { events.push(['preview', value]); },
+    getDailyFireNews() { events.push(['daily']); return Promise.resolve({ businessDate: '2026-12-04', article: article() }); },
+    getFireNotices() { events.push(['notices']); return Promise.resolve([]); }
+  } });
+  const home = h.page('packageFire/pages/home/home.js', options);
+  await Promise.all([home.loadDailyNews(), home.loadNotices()]);
+  assert.equal(events[0][0], 'preview');
+  assert.equal(events[0][1], options);
+  assert.equal(home.data.status, 'ready');
+});
+test('home normal entry does not initialize preview authorization', () => {
+  let initializations = 0;
+  const h = harness({ api: { initializeFireDevicePreview() { initializations++; } } });
+  h.page('packageFire/pages/home/home.js');
+  assert.equal(initializations, 0);
+});
