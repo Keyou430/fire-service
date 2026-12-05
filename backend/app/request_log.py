@@ -1,9 +1,15 @@
 """Bounded operational request records: allowlisted metadata, never raw inputs."""
 import json
 import logging
+import re
 from logging.handlers import RotatingFileHandler
 from threading import Lock
 from .time import iso, now
+
+
+ARTICLE_ROUTE = "/api/fire/admin/v1/articles"
+DRAFT_WRITES = {("POST", ARTICLE_ROUTE), ("PUT", ARTICLE_ROUTE + "/{article_id}"),
+                ("PUT", ARTICLE_ROUTE + "/{article_id}/links")}
 
 
 class RequestLog:
@@ -21,6 +27,11 @@ class RequestLog:
                    "method": request.method, "route": getattr(route, "path", "[unmatched]"),
                    "status": status, "durationMs": max(0, round(duration_ms, 1))}
         key = getattr(request.state, "error_key", "")
+        # 客户端编号只关联草稿写请求，服务端仍然独立签发 requestId。
+        if (request.method, payload["route"]) in DRAFT_WRITES:
+            client_id = request.headers.get("X-Client-Request-Id", "")
+            if re.fullmatch(r"[0-9a-f]{32}", client_id):
+                payload["clientRequestId"] = client_id
         if key:
             payload["errorKey"] = key
         evidence = getattr(request.state, "yiyi_diagnostic", None)
@@ -28,7 +39,7 @@ class RequestLog:
             # 只记录本地生成的协议元数据，关联本地请求号；不记录正文、媒体URL或上游原文。
             payload["upstreamError"] = {key: evidence.get(key) for key in
                 ("code", "stage", "httpStatus", "businessCode", "upstreamCode", "upstreamRequestId")}
-        # Only values created by the application above enter the log, not exception text or URL parameters.
+        # Only allowlisted metadata enters the log, not exception text or URL parameters.
         record = logging.LogRecord("fire.requests", logging.INFO, "", 0, json.dumps(payload, ensure_ascii=False), (), None)
         with self.lock:
             try:

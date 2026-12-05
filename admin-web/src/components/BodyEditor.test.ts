@@ -174,6 +174,25 @@ describe('single image or video attachment', () => {
     editorState.modelValue = '<p>下一篇</p>'; editorState.resetKey++; await nextTick()
     expect(revoke).toHaveBeenCalledWith('blob:local-preview')
   })
+  it('keeps the uploaded file available if the saved revision reloads the same image', async () => {
+    const revoke = vi.fn()
+    vi.stubGlobal('URL', class extends URL { static createObjectURL = () => 'blob:saved-preview'; static revokeObjectURL = revoke })
+    mediaApi.mockResolvedValue(uploaded)
+    const editor = await mount(); await select('图片', [imageFile()])
+    host.querySelector('.tiptap img')!.dispatchEvent(new Event('error')); await nextTick()
+    editorState.modelValue = editor.getContent(); editorState.resetKey++; await nextTick()
+    const img = host.querySelector<HTMLImageElement>('.tiptap img')!
+    img.dispatchEvent(new Event('error')); await nextTick()
+    expect(img.srcset).toBe('blob:saved-preview')
+    expect(revoke).not.toHaveBeenCalled()
+    expect(editor.getContent()).not.toContain('blob:')
+    editorState.modelValue = '<p>另一张图</p><img src="/api/fire/admin/v1/article-media/' + 'd'.repeat(32) + '">'
+    editorState.resetKey++; await nextTick()
+    expect(revoke).toHaveBeenCalledWith('blob:saved-preview')
+    const other = host.querySelector<HTMLImageElement>('.tiptap img')!
+    other.dispatchEvent(new Event('error')); await nextTick()
+    expect(other.srcset).toBe('')
+  })
   it.each([['图片', image], ['视频', video]])('locks both entries for an existing %s and rejects a forged change event', async (_kind, html) => {
     const editor = await mount('<p>已存正文</p>' + html), original = editor.getContent()
     expect(input('图片').disabled).toBe(true); expect(input('视频').disabled).toBe(true)

@@ -145,15 +145,20 @@ async function save(): Promise<Article | null> {
   } catch (error) {
     let message = (error as Error).message
     const failure = error as { status?: number; errorKey?: string }
-    if (failure.status === 401 || failure.errorKey === 'login_required') {
+    if (failure.errorKey === 'invalid_response' || failure.errorKey === 'request_blocked' || failure.status === 0) {
+      message += '。保存结果尚未确认。请保留本页，点“核对内容列表”查看文章和修订号，再决定是否重试。'
+    } else if (failure.status === 401 || failure.errorKey === 'login_required') {
       needsLogin.value = true
       message = '登录会话未被接受。请保留本页，在新标签页从原入口登录同一账号和单位，再点保存草稿。' + message
-    } else if (failure.errorKey === 'invalid_response') {
-      message += '。保存结果尚未确认，请先刷新内容列表核对文章和修订号，再决定是否重试。'
     }
     actionFailure.value = message; ElMessage.error(message)
     return null
   } finally { busy.value = false }
+}
+function reviewContentList() {
+  listOpen.value = true
+  if (filter.value === 'all') void load()
+  else filter.value = 'all' // 筛选变更会刷新列表，避免已发布筛选隐藏待核对的草稿。
 }
 async function showPreview() {
   if (isVerifying.value || busy.value) return
@@ -216,7 +221,7 @@ defineExpose({ canLeave })
                   <template v-if="splitMode === 'start-only'" #actions><div class="editor-pane-actions"><el-button text @click="toggleFocus">{{ focused ? '展开工作台' : '查看预览' }}</el-button><el-button v-if="!narrowEditor" text @click="togglePreview">预览全屏</el-button></div></template>
                 </BodyEditor>
                 <CaseOutline v-show="previewHtml.includes('<h2')" :html="previewHtml" :disabled="!editable" :disabled-reason="editReason" @focus="bodyEditor?.focusSection($event)" @insert="bodyEditor?.insertCase()" />
-                <el-alert v-if="actionFailure || !canEditHere" :title="notice" :type="actionFailure ? 'error' : 'warning'" :closable="false" class="editor-notice"><el-button v-if="actionFailure" text @click="load()">刷新列表</el-button></el-alert>
+                <el-alert v-if="actionFailure || !canEditHere" :title="notice" :type="actionFailure ? 'error' : 'warning'" :closable="false" class="editor-notice"><el-button v-if="actionFailure" text @click="reviewContentList">核对内容列表</el-button></el-alert>
               </div>
             </section>
           </template>

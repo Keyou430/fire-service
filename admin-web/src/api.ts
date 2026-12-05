@@ -1,4 +1,5 @@
 import type { components } from './api.generated'
+import { createOperationId } from './operationId'
 
 export type Article = components['schemas']['ArticleView']
 export type ArticleInput = components['schemas']['ArticleInput']
@@ -27,24 +28,45 @@ export class ApiError extends Error {
 let csrf = ''
 export function setCsrf(value: string) { csrf = value }
 
+function draftWriteRoute(method: string, path: string): string {
+  const route = path.split('?', 1)[0] ?? ''
+  if (method === 'POST' && route === '/articles') return route
+  if (method === 'PUT' && /^\/articles\/[0-9a-f]{32}(?:\/links)?$/.test(route)) {
+    return route.replace(/[0-9a-f]{32}/, '{article_id}')
+  }
+  return ''
+}
+
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers)
   if (!headers.has('Accept')) headers.set('Accept', 'application/json')
   if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json')
   if (options.method && options.method !== 'GET') headers.set('X-CSRF-Token', csrf)
+  const method = (options.method || 'GET').toUpperCase()
+  const route = draftWriteRoute(method, path)
+  let reference = ''
+  if (route) {
+    // 上游可能直接返回拦截页，浏览器先生成独立编号，方便与服务端记录核对。
+    const id = createOperationId()
+    headers.set('X-Client-Request-Id', id)
+    reference = '。' + new Date().toISOString() + ' · ' + method + ' /api/fire/admin/v1' + route + ' · 客户端编号 ' + id
+  }
   let response: Response
   try { response = await fetch('/api/fire/admin/v1' + path, { ...options, headers, credentials: 'same-origin' }) }
-  catch { throw new ApiError('网络连接失败，请检查网络或服务是否启动', 0) }
+  catch { throw new ApiError('网络连接失败，请检查网络或服务是否启动' + reference, 0) }
   const headerId = response.headers.get('X-Request-Id') || ''
-  const formatError = (reason: string) => new ApiError(
-    `消防接口返回${reason}（HTTP ${response.status}）`, response.status,
-    /^[a-f0-9]{32}$/i.test(headerId) ? headerId : '', 'invalid_response')
+  const formatError = (reason: string, key = 'invalid_response') => new ApiError(
+    `消防接口返回${reason}（HTTP ${response.status}）` + reference, response.status,
+    /^[a-f0-9]{32}$/i.test(headerId) ? headerId : '', key)
   let raw: string
   try { raw = await response.text() } catch { throw formatError('的内容读取中断') }
   if (!raw.trim()) throw formatError('空响应')
   let result
   try { result = JSON.parse(raw) } catch {
-    if (response.headers.get('Content-Type')?.includes('text/html') || /^\s*(?:<!doctype html|<html\b)/i.test(raw)) {
+    if (response.headers.get('Content-Type')?.toLowerCase().includes('text/html') || /^\s*(?:<!doctype html|<html\b)/i.test(raw)) {
+      if (raw.includes('已被网站管理员设置拦截')) {
+        throw formatError('了网站拦截页，请将这条提示转给维护人员核对拦截记录', 'request_blocked')
+      }
       throw formatError('了 HTML 页面，请核对登录跳转和 /api/fire/ 的代理配置')
     }
     throw formatError('的内容不是有效 JSON')

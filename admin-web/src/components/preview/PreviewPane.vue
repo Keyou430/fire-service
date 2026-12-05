@@ -19,7 +19,6 @@ const date = computed(() => { const time = Date.parse(props.publishedAt || ''); 
 const dailyLabel = computed(() => !date.value ? '每日消防资讯' : date.value === new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10) ? '今日消防资讯' : '最新消防资讯')
 const verification = computed(() => ({ local: ['draft', '本地实时预览'], verifying: ['pending', '正在保存并核验…'], verified: ['published', '服务端已核验 · 修订 r' + props.revision], stale: ['stale', '已修改，未核验'], error: ['failed', '核验失败'] }[props.verifyState]))
 watch(() => props.cursorSection, async index => { if (follow.value && props.kind === 'news' && view.value === 'detail' && index != null && index >= 0) { await nextTick(); phone.value?.scrollHeading(index) } })
-function preventNavigation(event: MouseEvent) { if ((event.target as Element).closest('a')) event.preventDefault() }
 </script>
 <template>
   <section class="preview-pane" aria-label="员工端实时预览">
@@ -33,8 +32,8 @@ function preventNavigation(event: MouseEvent) { if ((event.target as Element).cl
       <div class="preview-options"><el-switch v-if="kind === 'news' && view === 'detail'" v-model="follow" active-text="跟随段落" size="small" /><el-select v-model="phoneWidth" size="small" aria-label="手机逻辑宽度" class="phone-width"><el-option v-for="size in [320,375,414]" :key="size" :label="size + 'px'" :value="size" /></el-select></div>
     </div>
     <el-alert v-if="verifyState === 'error'" :title="error || '核验失败，本地预览已保留；可重试保存并预览'" type="error" :closable="false" />
-    <div class="preview-canvas" @click="preventNavigation"><el-skeleton v-if="verifyState === 'verifying'" :rows="8" animated /><el-empty v-else-if="empty" description="开始输入后在此预览" /><PhoneFrame v-else ref="phone" :width="phoneWidth" :title="kind === 'notice' || view === 'daily' ? '消防安全专区' : view === 'row' ? '消防资讯' : '资讯详情'"><MpNoticeCard v-if="kind === 'notice'" :title="title" :html="html" /><MpNewsRow v-else-if="view === 'row'" :title="title" :summary="summary" :date="date" /><MpDailyCard v-else-if="view === 'daily'" :title="title" :summary="summary" :date="date" :label="dailyLabel" /><MpArticleDetail v-else :title="title" :html="html" :date="date" /></PhoneFrame></div>
-    <p class="preview-note muted">小程序样式预览 · 链接不跳转，以微信实际显示为准。</p>
+    <div class="preview-canvas"><el-skeleton v-if="verifyState === 'verifying'" :rows="8" animated /><el-empty v-else-if="empty" description="开始输入后在此预览" /><PhoneFrame v-else ref="phone" :width="phoneWidth" :title="kind === 'notice' || view === 'daily' ? '消防安全专区' : view === 'row' ? '消防资讯' : '资讯详情'"><MpNoticeCard v-if="kind === 'notice'" :title="title" :html="html" /><MpNewsRow v-else-if="view === 'row'" :title="title" :summary="summary" :date="date" /><MpDailyCard v-else-if="view === 'daily'" :title="title" :summary="summary" :date="date" :label="dailyLabel" /><MpArticleDetail v-else :title="title" :html="html" :date="date" /></PhoneFrame></div>
+    <p class="preview-note muted">预览中的正文链接会在新标签页打开。</p>
   </section>
 </template>
 <style scoped>

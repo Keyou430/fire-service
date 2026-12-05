@@ -36,6 +36,29 @@ def test_editor_saves_uploaded_image_and_publisher_can_review_current_attachment
     assert client.get(preview).status_code == 403
 
 
+def test_editor_reopens_saved_draft_with_working_image_and_https_link(app, client):
+    app.state.test_identity.permissions = {"fire.content.edit"}
+    base = "/api/fire/admin/v1"
+    upload = client.post(base + "/article-media", files={"file": ("one.png", png(), "image/png")})
+    media = upload.json()["data"]
+    href = "https://example.test/guide"
+    body = f'<p><a href="{href}">阅读指南</a></p><img src="{media["previewUrl"]}">'
+    created = client.post(base + "/articles", json={"title": "初稿", "content": body}).json()["data"]
+    path = base + "/articles/" + created["id"]
+    updated = client.put(path, json={"title": "修订稿", "content": body, "revision": created["revision"],
+                                     "publicationVersion": created["publicationVersion"]}).json()["data"]
+    reopened = client.get(path).json()["data"]
+    assert reopened == updated
+    assert reopened["revision"] == 2 and reopened["title"] == "修订稿"
+    assert f'href="{href}"' in reopened["content"]
+    assert f'src="/api/fire/media/{media["id"]}"' in reopened["content"]
+    image = client.get(media["previewUrl"])
+    assert image.status_code == 200 and image.headers["content-type"] == "image/png"
+    with Image.open(BytesIO(image.content)) as decoded:
+        decoded.load()
+        assert decoded.size == (30, 20)
+
+
 def test_floor_versions_history_and_current_access(client):
     path = "/api/fire/admin/v1/floor-maps/28F"
     assert client.get("/api/fire/v1/floors/28F/map").json()["data"] is None

@@ -16,6 +16,7 @@ export function sanitizePreview(html: string, grayPublication = false): Document
     if (element.tagName === 'A') {
       const href = element.getAttribute('href') || ''
       try { if (new URL(href).protocol !== 'https:') element.removeAttribute('href') } catch { element.removeAttribute('href') }
+      if (element.hasAttribute('href')) element.setAttribute('target', '_blank')
       element.setAttribute('rel', 'noopener noreferrer')
     }
     if (element.tagName === 'VIDEO') {

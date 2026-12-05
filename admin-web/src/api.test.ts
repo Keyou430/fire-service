@@ -2,6 +2,30 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from './api'
 afterEach(() => vi.unstubAllGlobals())
 describe('safe API error references', () => {
+  it('identifies the reported block page and correlates each draft write without exposing inputs', async () => {
+    const body = '<html>您的请求带有不合法参数，已被网站管理员设置拦截！ private-page</html>'
+    const fetcher = vi.fn(async (_url: string, _options: RequestInit) => new Response(body, {
+      headers: { 'Content-Type': 'text/html;Charset=utf-8', 'X-Request-Id': 'f'.repeat(32) },
+    }))
+    vi.stubGlobal('fetch', fetcher)
+    const paths = ['/articles', '/articles/' + 'a'.repeat(32), '/articles/' + 'a'.repeat(32) + '/links']
+    const ids = new Set<string>()
+    for (const [index, path] of paths.entries()) {
+      const method = index ? 'PUT' : 'POST'
+      const error = await api(path + '?ticket=private-query', { method }).catch(e => e)
+      const headers = new Headers(fetcher.mock.calls[index]![1].headers)
+      const id = headers.get('X-Client-Request-Id')!
+      if (!(error instanceof ApiError)) throw new Error('Expected ApiError')
+      expect(error).toMatchObject({ errorKey: 'request_blocked', status: 200, requestId: 'f'.repeat(32) })
+      expect(id).toMatch(/^[a-f0-9]{32}$/)
+      expect(error.message).toContain(id)
+      expect(error.message).toContain(method + ' /api/fire/admin/v1' + path.replace('a'.repeat(32), '{article_id}'))
+      expect(error.message).toMatch(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/)
+      expect(error.message).not.toMatch(/private-|XSS/)
+      ids.add(id)
+    }
+    expect(ids.size).toBe(paths.length)
+  })
   it.each([
     ['<html>private-login-page</html>', 'text/html', 'HTML'],
     ['', 'application/json', '空响应'],

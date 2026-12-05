@@ -30,6 +30,24 @@ def test_failure_has_safe_id_error_key_and_no_raw_body(client, app):
     assert 'secret-submitted-body' not in app.state.request_log.path.read_text(encoding='utf-8')
 
 
+def test_client_reference_only_correlates_draft_writes(client, app):
+    client_id = '1a' * 16
+    headers = {'X-Client-Request-Id': client_id, 'X-Request-Id': client_id}
+    result = client.post(API+'/articles', headers=headers, json={'title': '草稿', 'content': '<p>正文</p>'})
+    entry = records(app)[-1]
+    assert entry['clientRequestId'] == client_id
+    assert entry['requestId'] == result.headers['X-Request-Id'] != client_id
+    item = result.json()['data']
+    for suffix in ['', '/links']:
+        client.put(API+'/articles/'+item['id']+suffix, headers=headers, json={})
+        assert records(app)[-1]['clientRequestId'] == client_id
+    client.get(API+'/articles', headers=headers)
+    assert 'clientRequestId' not in records(app)[-1]
+    client.post(API+'/articles', headers={'X-Client-Request-Id': 'private-input'}, json={})
+    assert 'clientRequestId' not in records(app)[-1]
+    assert 'private-input' not in app.state.request_log.path.read_text(encoding='utf-8')
+
+
 def test_unexpected_failure_is_generic_without_exception_or_route_secret(client, app):
     @app.get('/api/fire/testing/{credential}')
     def fail(credential: str):

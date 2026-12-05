@@ -60,7 +60,6 @@ function retryImage() {
   if (img?.isConnected && src) img.setAttribute('src', src)
   else failedImage.value = null
 }
-watch(() => [props.modelValue, props.resetKey], forgetImage)
 watch(attachments, count => { if (!count) forgetImage() })
 onBeforeUnmount(forgetImage)
 const uploadReason = computed(() => props.disabled ? props.disabledReason || '当前正文不可编辑，请先进入草稿编辑态' : uploading.value ? '附件正在上传校验，请稍候' : attachments.value ? attachmentLimitMessage : '')
@@ -78,7 +77,21 @@ const editor = useEditor({
   editorProps: { attributes: { 'aria-label': '资讯正文', role: 'textbox', 'aria-multiline': 'true' } },
 })
 watch(editor, instance => { attachments.value = instance ? attachmentCount(instance.state.doc) : 0 }, { flush: 'sync' })
-watch(() => [props.modelValue, props.resetKey] as const, ([value]) => { clearPreview(); editor.value?.chain().setMeta(loadArticleContent, true).setContent(value, { emitUpdate: false }).run(); attachments.value = editor.value ? attachmentCount(editor.value.state.doc) : 0; changed.value = false; lastLength = value.length; emit('preview', value); emit('cursor-section', -1) })
+watch(() => [props.modelValue, props.resetKey] as const, ([value]) => {
+  clearPreview()
+  const instance = editor.value
+  instance?.chain().setMeta(loadArticleContent, true).setContent(value, { emitUpdate: false }).run()
+  attachments.value = instance ? attachmentCount(instance.state.doc) : 0
+  // 保存成功也会重载正文。只要新修订仍引用同一个上传文件，就保留它供读图失败时预览。
+  const path = uploadedImage?.path
+  let stillReferenced = false
+  if (path) instance?.state.doc.descendants(node => {
+    if (node.type.name === 'image' && node.attrs.src === path) stillReferenced = true
+  })
+  if (stillReferenced) { clearLocalDisplays(); failedImage.value = null }
+  else forgetImage()
+  changed.value = false; lastLength = value.length; emit('preview', value); emit('cursor-section', -1)
+})
 // Serialize once when saving; typing must not rerender the parent article list.
 defineExpose({ getContent: () => editor.value?.getHTML() ?? props.modelValue, hasChanges: () => changed.value, isUploading: () => uploading.value, focusSection, insertCase, imageResult })
 watch(() => props.disabled, value => editor.value?.setEditable(!value, false))

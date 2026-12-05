@@ -30,6 +30,21 @@ async function mount(permissions = ['fire.content.edit','fire.content.publish'])
 beforeEach(() => { vi.stubGlobal('innerWidth', 1920); vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1888); vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} }); apiMock.mockReset(); sendShowMock.mockReset(); apiMock.mockImplementation(async (path: string, options?: RequestInit) => path.split('?')[0] === '/articles' && !options ? { items: [draft, { ...draft, id: 'article-b', title: '检查消防通道' }] } : { ...draft, revision: 2 }) })
 afterEach(() => { app?.unmount(); host?.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers() })
 describe('content workflow preserves business operations', () => {
+  it('opens refreshed revisions after a blocked save without losing edits or repeating the write', async () => {
+    await mount()
+    ;(host.querySelector('.article-item') as HTMLButtonElement).click(); await flush()
+    const title = host.querySelector('[aria-label="文章标题"]') as HTMLInputElement
+    title.value = '留在本页的修改'; title.dispatchEvent(new Event('input', { bubbles: true }))
+    apiMock.mockRejectedValueOnce(Object.assign(new Error('网站拦截页'), { status: 200, errorKey: 'request_blocked' }))
+    button('保存草稿').click(); await flush()
+    expect(host.textContent).toContain('保存结果尚未确认')
+    apiMock.mockResolvedValueOnce({ items: [{ ...draft, revision: 3 }] })
+    button('核对内容列表').click(); await flush()
+    const row = host.querySelector('[role="dialog"][aria-label="内容列表"] .article-item')
+    expect(row?.textContent).toContain('修订 r3')
+    expect(title.value).toBe('留在本页的修改')
+    expect(apiMock.mock.calls.filter(([, options]) => options?.method)).toHaveLength(1)
+  })
   it('offers login recovery when a gateway wraps the login error in HTTP 200', async () => {
     await mount(); (host.querySelector('.article-item') as HTMLButtonElement).click(); await flush()
     apiMock.mockRejectedValueOnce(Object.assign(new Error('请登录'), {status:200,errorKey:'login_required'}))
