@@ -6,7 +6,7 @@ from sqlalchemy import select, and_, or_, func
 from . import models as m, schemas as s, content, media, admin_articles
 from .db import get_db
 from .security import require_permission, require_any_permission
-from .time import now, business_date, iso
+from .time import now, business_date
 from .errors import DomainError
 
 router = APIRouter()
@@ -17,8 +17,7 @@ employee = require_permission("fire.read")
 def output(db, settings, item, published=False):
     result = content.view(db, item, published)
     if published:
-        result["mediaExpiresAt"] = iso(now() + settings.grant_seconds) if "<img" in result["content"] else None
-        result["content"] = media.article_html(db, settings, item, result["content"])
+        result["content"], result["mediaExpiresAt"] = media.article_html(db, settings, item, result["content"])
     return result
 
 

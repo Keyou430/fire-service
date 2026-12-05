@@ -51,6 +51,16 @@
 - FIRE_PUBLIC_ORIGIN必须等于实际消防Origin，包含协议和非默认端口（如有），不含/admin/路径。前端写操作的Origin与后端配置须一致。
 - 当前API可选托管/admin/，适合已有集成方式；独立交付使用Nginx直接提供静态资源，后端没有dist也可运行。
 
+### 正文图片使用 COS 永久链接
+
+1. 在消防后端的进程环境中设置 `FIRE_COS_UPLOAD_URL=https://grayscale.wygzc.cn/v1/api/cosTest/uploadImg`。该地址用于灰度环境。通过服务的凭据配置注入 `FIRE_COS_UPLOAD_TOKEN`。灰度网关不带凭据时实测返回 HTTP 200、业务码 401。前端无需填写桶名、密钥或 token。
+2. 备份现有数据后，在 `backend` 目录执行 `python -m app.cli migrate`，确认 `/readyz` 就绪，重启已更新的后端及 worker，并部署本次管理前端构建。如果站点配置了图片来源限制，请允许从 `https://media.wygzc.cn` 加载图片。
+3. 上传一张测试图，在浏览器 Network 中检查 `POST /api/fire/admin/v1/article-media` 的响应。`data.previewUrl` 应为网关返回的 `data.permUrl`。发布后重新打开旧文章，核对图片请求确实返回图片，并在员工端用同一篇文章复核。业务鉴权失败、HTML、缺少永久链接都会提示上传失败。
+
+启用后，新上传的正文图片保留本地副本供备份及邑邑接口使用，员工阅读和管理后台预览使用 COS 永久地址。撤回文章会关闭文章入口，已经复制的永久图片网址仍由 COS 控制。未设置上传地址的环境继续使用本地存储。部署时保留原 `FIRE_DATA_DIR`。
+
+已有文章可按篇补存。在使用同一数据目录与上传配置的后端环境中，执行 `python -m app.cli copy-article-image --article-id 文章编号`。命令校验已发布修订引用的本地图片，成功后输出 `copied`，再次运行会输出 `already_copied`，无需重新发布。若原文件已丢失，先从备份恢复对应图片。
+
 ### 服务器直跑时排查保存返回 HTML、图片读取 401
 
 若采用 FastAPI 同时提供页面和接口，先构建 `admin-web/dist`，再启动或重启 API，从该服务的 `/admin/` 进入。已有独立静态站点时，让浏览器从同一协议、主机和端口访问页面与 `/api/fire/`。API 进程的 `FIRE_PUBLIC_ORIGIN` 填浏览器地址栏的源，包含非默认端口。身份接入和各权限的配置责任见[权限映射表](shuguan-integration-2026-12-03.md)。

@@ -8,13 +8,28 @@ from .db import migrate
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["migrate", "openapi", "backup", "backup-full", "verify-backup", "restore-isolated"])
+    parser.add_argument("command", choices=["migrate", "openapi", "backup", "backup-full", "verify-backup", "restore-isolated", "copy-article-image"])
+    parser.add_argument("--article-id")
     parser.add_argument("--output")
     parser.add_argument("--source")
     args = parser.parse_args()
     settings = Settings()
     if args.command == "migrate":
         migrate(settings)
+    elif args.command == "copy-article-image":
+        from .db import connect
+        from .errors import DomainError
+        from .media import copy_published_images
+        if not args.article_id or not settings.cos_upload_url:
+            parser.error("请指定 --article-id 并配置 FIRE_COS_UPLOAD_URL")
+        database = connect(settings)
+        try:
+            with database() as db:
+                print(json.dumps(copy_published_images(db, settings, args.article_id), ensure_ascii=False))
+        except DomainError as error:
+            parser.exit(1, error.message + "\n")
+        finally:
+            database.dispose()
     elif args.command == "openapi":
         from .main import create_app
         app = create_app(settings)

@@ -49,6 +49,7 @@ class Media(Base):
     organization: Mapped[str] = mapped_column(String(128), index=True)
     purpose: Mapped[str] = mapped_column(String(16))
     storage_key: Mapped[str] = mapped_column(String(100), unique=True)
+    perm_url: Mapped[str | None] = mapped_column(String(2048), index=True)
     sha256: Mapped[str] = mapped_column(String(64))
     media_type: Mapped[str] = mapped_column(String(32))
     width: Mapped[int]

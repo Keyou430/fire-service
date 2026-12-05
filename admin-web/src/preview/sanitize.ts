@@ -1,6 +1,14 @@
 import DOMPurify from 'dompurify'
 const tags = ['p', 'br', 'h2', 'h3', 'strong', 'b', 'em', 'i', 'ul', 'ol', 'li', 'blockquote', 'a', 'img', 'video']
 const media = /^\/api\/fire\/(?:admin\/v1\/article-media|media)\/[a-f0-9]{32}$/
+export function isPermanentImage(src: string) {
+  const prefix = 'https://media.wygzc.cn/com/test/perm/'
+  if (!src.startsWith(prefix) || src.length > 2048 || /[\s\\?#"'<>]/.test(src)) return false
+  try {
+    return src.slice(prefix.length).split('/').map(decodeURIComponent)
+      .every(part => !!part && part !== '.' && part !== '..' && !/[\\/]/.test(part))
+  } catch { return false }
+}
 function isPreviewMedia(src: string) {
   if (media.test(src)) return true
   // 仅发送权限看到的是服务端签发的同源临时文件地址。
@@ -25,7 +33,7 @@ export function sanitizePreview(html: string, grayPublication = false): Document
     }
     if (element.tagName === 'IMG') {
       const src = element.getAttribute('src') || ''
-      if (!isPreviewMedia(src) && !(grayPublication && grayMedia.test(src))) element.remove()
+      if (!isPreviewMedia(src) && !isPermanentImage(src) && !(grayPublication && grayMedia.test(src))) element.remove()
     }
   }
   return fragment

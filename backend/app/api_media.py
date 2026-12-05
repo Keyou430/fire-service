@@ -20,12 +20,12 @@ def file_response(settings, item):
 
 
 @router.post("/api/fire/admin/v1/article-media", response_model=s.Envelope[s.MediaView])
-async def upload_article_media(request: Request, file: UploadFile = File(), identity=Depends(require_permission("fire.content.edit")), db=Depends(get_db)):
-    data = await file.read(request.app.state.settings.max_image_bytes + 1)
+def upload_article_media(request: Request, file: UploadFile = File(), identity=Depends(require_permission("fire.content.edit")), db=Depends(get_db)):
+    data = file.file.read(request.app.state.settings.max_image_bytes + 1)
     item = media.store(db, request.app.state.settings, identity, data, "article")
     record(db, identity, "article.image", item.id)
     db.commit()
-    return {"data": {"id": item.id, "previewUrl": "/api/fire/admin/v1/article-media/" + item.id, "width": item.width, "height": item.height}}
+    return {"data": {"id": item.id, "previewUrl": item.perm_url or "/api/fire/admin/v1/article-media/" + item.id, "width": item.width, "height": item.height}}
 
 
 @router.post("/api/fire/admin/v1/article-videos", response_model=s.Envelope[s.MediaView])

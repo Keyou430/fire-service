@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 import { sanitizePreview } from './sanitize'
+it('renders permanent COS images in ordinary previews', () => {
+  const src = 'https://media.wygzc.cn/com/test/perm/example/article.png'
+  expect(clean('<img src="' + src + '">').querySelector('img')?.getAttribute('src')).toBe(src)
+  for (const bad of [src + '?signature=temp', src.replace('media.', 'other.'), src.replace('/perm/', '/temp/')]) {
+    expect(clean('<img src="' + bad + '">').querySelector('img')).toBeNull()
+  }
+  expect(clean('<video src="' + src + '"></video>').querySelector('video')).toBeNull()
+})
 it('keeps a same-origin published file grant but excludes lookalike URLs', () => {
   const path = '/api/fire/files/' + 'a'.repeat(43)
   const valid = location.origin + path

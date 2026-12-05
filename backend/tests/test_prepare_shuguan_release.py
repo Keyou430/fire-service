@@ -22,7 +22,7 @@ def test_private_files_are_not_source(name):
 
 
 @pytest.mark.parametrize("name", ["backend/.env.example", "deploy/yiyi-config.json.example", "VERSION",
-    "backend/migrations/versions/0009_yiyi_publications.py", "admin-web/pnpm-lock.yaml", "backend/requirements.in",
+    "backend/migrations/versions/0010_cos_image_url.py", "admin-web/pnpm-lock.yaml", "backend/requirements.in",
     "miniprogram/packageFire/styles/common.scss", "backend/tests/fixtures/video-h264.mp4"])
 def test_required_templates_and_migrations_are_exported(name):
     assert release.source_allowed(name)
@@ -32,7 +32,7 @@ def test_export_preserves_uncommitted_files_and_excludes_private_data(tmp_path):
     root = tmp_path / "repo"
     root.mkdir()
     subprocess.run(["git", "init", "-q", str(root)], check=True)
-    sources = {"VERSION": "test.1", "backend/requirements.lock": "", "backend/migrations/versions/0009_yiyi_publications.py": "",
+    sources = {"VERSION": "test.1", "backend/requirements.lock": "", "backend/migrations/versions/0010_cos_image_url.py": "",
         "docs/openapi.json": "{}", "docs/shuguan-integration-2026-12-03.md": "交接", "admin-web/pnpm-lock.yaml": "",
         "miniprogram/README.md": "小程序", "backend/requirements.in": "dependency",
         "miniprogram/packageFire/styles/common.scss": "$color: red;",

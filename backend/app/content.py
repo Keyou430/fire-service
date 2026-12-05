@@ -1,5 +1,6 @@
 """Draft revisions and four publication transitions. No content delivery side effects."""
 from html.parser import HTMLParser
+from html import escape, unescape
 import hashlib
 import json
 import re
@@ -10,8 +11,10 @@ from . import models as m
 from .errors import DomainError, conflict, not_found
 from .audit import record
 from .time import now, iso
+from .cos_images import permanent_image_url
 
 MEDIA = re.compile(r"^/api/fire/(?:admin/v1/article-media|media)/([a-f0-9]{32})$")
+IMAGE_SRC = re.compile(r'(<img\b[^>]*?\ssrc=")([^"]*)(")')
 
 
 class MediaParser(HTMLParser):
@@ -40,6 +43,18 @@ def sanitize(db, organization, html):
     clean = re.sub(r"<video\b", '<video controls preload="metadata" playsinline', clean)
     from .yiyi_content import validate_single_attachment
     validate_single_attachment(clean)
+    def owned_image(match):
+        src = unescape(match[2])
+        if not permanent_image_url(src):
+            return match[0]
+        # 仅接受本单位成功上传登记的地址。修订仍保存媒体 ID，沿用撤回、备份和邑邑附件校验。
+        media_id = db.scalar(select(m.Media.id).where(m.Media.organization == organization,
+            m.Media.purpose == "article", m.Media.media_type == "image/png", m.Media.perm_url == src)
+            .order_by(m.Media.created_at, m.Media.id).limit(1))
+        if media_id is None:
+            raise DomainError(422, "invalid_media", "图片未在当前单位上传登记")
+        return match[1] + "/api/fire/media/" + media_id + match[3]
+    clean = IMAGE_SRC.sub(owned_image, clean)
     parser = MediaParser()
     parser.feed(clean)
     for media_id in parser.ids:
@@ -63,7 +78,14 @@ def view(db, article, published=False):
     if revision is None or (published and article.withdrawn):
         not_found()
     version = db.get(m.ArticleRevision, (article.id, revision))
-    return {"id": article.id, "title": version.title, "summary": version.summary, "content": version.content,
+    def display_image(match):
+        reference = MEDIA.fullmatch(match[2])
+        image = db.get(m.Media, reference[1]) if reference else None
+        if image and image.organization == article.organization and image.perm_url:
+            return match[1] + escape(image.perm_url, quote=True) + match[3]
+        return match[0]
+    html = IMAGE_SRC.sub(display_image, version.content)
+    return {"id": article.id, "title": version.title, "summary": version.summary, "content": html,
         "kind": article.kind, "revision": revision, "publishedRevision": article.published_revision,
         "publishedAt": iso(article.published_at), "publicationBatch": article.publication_batch,
         "publicationVersion": article.publication_version, "scheduledAt": iso(article.scheduled_at),

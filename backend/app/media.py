@@ -13,8 +13,39 @@ from . import models as m
 from .errors import DomainError, conflict, not_found
 from .time import now, iso
 from .audit import record
+from .cos_images import upload_png
 
 FLOORS = {"28F", "7F", "6F_STORAGE"}
+
+
+def copy_published_images(db, settings, article_id):
+    article = db.get(m.Article, article_id)
+    if not article or article.withdrawn or article.published_revision is None:
+        raise DomainError(404, "not_published", "请核对已发布文章编号")
+    version = db.get(m.ArticleRevision, (article.id, article.published_revision))
+    results = {}
+    for media_id in json.loads(version.media_ids):
+        item = db.get(m.Media, media_id)
+        if not item or item.organization != article.organization or item.purpose != "article":
+            raise DomainError(409, "invalid_media", "文章引用的附件记录不可用")
+        if item.media_type != "image/png":
+            continue
+        if item.perm_url:
+            results[media_id] = "already_copied"
+            continue
+        # 补存前校验原文件指纹，只给现有附件添加地址，不修改文章的发布版本。
+        path = settings.media_dir / item.storage_key
+        if not path.is_file() or path.stat().st_size > settings.max_image_bytes:
+            raise DomainError(409, "file_unavailable", "本地原图缺失或大小异常，请从备份恢复后再补存")
+        encoded = path.read_bytes()
+        if hashlib.sha256(encoded).hexdigest() != item.sha256:
+            raise DomainError(409, "file_changed", "本地原图与数据库指纹不一致，请核对备份")
+        url = upload_png(settings, encoded)
+        changed = db.execute(update(m.Media).where(m.Media.id == item.id, m.Media.perm_url.is_(None))
+                             .values(perm_url=url)).rowcount
+        db.commit()
+        results[media_id] = "copied" if changed else "already_copied"
+    return results
 
 
 def store(db, settings, identity, data, purpose):
@@ -36,10 +67,11 @@ def store(db, settings, identity, data, purpose):
         raise DomainError(422, "invalid_image", "仅支持大小与像素合规的真实PNG/JPEG图片") from None
     if len(encoded) > settings.max_image_bytes:
         raise DomainError(413, "image_too_large", "图片处理后超过大小限制")
-    return store_bytes(db, settings, identity, encoded, purpose, "image/png", width, height)
+    perm_url = upload_png(settings, encoded) if purpose == "article" and settings.cos_upload_url else None
+    return store_bytes(db, settings, identity, encoded, purpose, "image/png", width, height, perm_url)
 
 
-def store_bytes(db, settings, identity, encoded, purpose, media_type, width, height):
+def store_bytes(db, settings, identity, encoded, purpose, media_type, width, height, perm_url=None):
     settings.media_dir.mkdir(parents=True, exist_ok=True)
     key = secrets.token_hex(24) + (".mp4" if media_type == "video/mp4" else ".png")
     temporary = settings.media_dir / (key + ".tmp")
@@ -54,7 +86,7 @@ def store_bytes(db, settings, identity, encoded, purpose, media_type, width, hei
             os.fsync(descriptor)
         finally:
             os.close(descriptor)
-    media = m.Media(organization=identity.organization, purpose=purpose, storage_key=key,
+    media = m.Media(organization=identity.organization, purpose=purpose, storage_key=key, perm_url=perm_url,
                     sha256=hashlib.sha256(encoded).hexdigest(), media_type=media_type,
                     width=width, height=height, created_by=identity.subject)
     db.add(media)
@@ -74,13 +106,18 @@ def grant(db, settings, media_id, organization, resource_type, resource_id, revi
 def article_html(db, settings, article, html):
     revision = db.get(m.ArticleRevision, (article.id, article.published_revision))
     replacements = {}
+    image_expiry = None
     for media_id in json.loads(revision.media_ids):
         item = db.get(m.Media, media_id)
+        if item and item.perm_url:
+            continue
         lifetime = max(settings.grant_seconds, 3600) if item and item.media_type == "video/mp4" else None
-        url, _ = grant(db, settings, media_id, article.organization, "article", article.id, article.published_revision, lifetime)
+        url, expires = grant(db, settings, media_id, article.organization, "article", article.id, article.published_revision, lifetime)
+        if item and item.media_type == "image/png":
+            image_expiry = expires
         replacements["/api/fire/media/" + media_id] = url
     html = re.sub(r'src="(/api/fire/media/[a-f0-9]{32})"', lambda match: 'src="' + replacements[match.group(1)] + '"', html)
-    return html
+    return html, image_expiry
 
 
 def resolve_grant(db, token):

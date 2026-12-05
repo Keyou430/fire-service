@@ -7,6 +7,7 @@ import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
 import { TextSelection } from '@tiptap/pm/state'
 import { caseTemplate } from '../caseTemplate'
+import { isPermanentImage } from '../preview/sanitize'
 import { api, type MediaView } from '../api'
 import { attachmentCount, attachmentLimitMessage, loadArticleContent, singleAttachment } from '../singleAttachment'
 
@@ -61,7 +62,7 @@ async function retryImage() {
   if (!img?.isConnected || !src || checkingImage.value) return
   checkingImage.value = true; imageSessionError.value = ''
   try {
-    if (props.refreshImageSession) await props.refreshImageSession()
+    if (!isPermanentImage(src) && props.refreshImageSession) await props.refreshImageSession()
     // 身份核验期间可能已切换文章，只重载原节点。
     if (generation !== props.resetKey || !img.isConnected || img.getAttribute('src') !== src) return
     clearLocalDisplays()

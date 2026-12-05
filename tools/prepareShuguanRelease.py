@@ -77,7 +77,7 @@ def prepare(root, output):
     # 使用工作区清单，包含未提交和新建文件，不能用只导出 HEAD 的 git archive。
     names = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
     source_names = [name for name in names if name and source_allowed(name)]
-    required = {"VERSION", "backend/requirements.lock", "backend/migrations/versions/0009_yiyi_publications.py",
+    required = {"VERSION", "backend/requirements.lock", "backend/migrations/versions/0010_cos_image_url.py",
         "docs/openapi.json", "docs/shuguan-integration-2026-12-03.md", "admin-web/pnpm-lock.yaml", "miniprogram/README.md"}
     if not required.issubset(source_names):
         raise ValueError("源码缺少交接必需文件")
@@ -95,7 +95,7 @@ def prepare(root, output):
     manifest = {"version": version, "createdAt": datetime.now(timezone.utc).isoformat(),
         "gitBaseCommit": git(root, "rev-parse", "HEAD").strip(),
         "includesUncommittedChanges": bool(git(root, "status", "--porcelain").strip()),
-        "migrationHead": "0009_yiyi_publications", "targetAcceptance": "NOT_PERFORMED",
+        "migrationHead": "0010_cos_image_url", "targetAcceptance": "NOT_PERFORMED",
         "dataAndCredentialsIncluded": False, "archives": archives}
     (output / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (output / "交付说明.md").write_text("# 消防安全专区数管接入交付包\n\n"
