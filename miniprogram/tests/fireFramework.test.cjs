@@ -151,8 +151,14 @@ test('all four framework pages open in the pending state without requests when e
   assert.equal(home.data.floors.length, 3);
   assert.equal(h.requests.length, 0);
   const index = h.page('pages/index/index.js');
-  await index.loadFireCard();
-  assert.equal(index.data.fireCard.title, '消防资讯准备中');
+  await index.onShow();
+  assert.equal(index.data.fireCard.title, '消防服务尚未接入');
+  assert.match(home.data.message, /服务地址/);
+  h.setConfig({ fire: { baseURL: 'https://fire.example.test' } });
+  h.api.setFireSessionProvider(null);
+  await home.loadDailyNews();
+  assert.match(home.data.message, /员工授权/);
+  assert.equal(h.requests.length, 0);
   index.openFireHome();
   assert.equal(h.calls.at(-1)[1].url, h.navigation.FIRE_HOME_PATH);
 });

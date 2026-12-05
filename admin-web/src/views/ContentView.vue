@@ -19,7 +19,7 @@ import { createOperationId } from '../operationId'
 import { readNewDraftCopies, type NewDraftCopy } from '../newDraftRecovery'
 import { sanitizePreview } from '../preview/sanitize'
 const publicationLabels = { draft: '草稿', scheduled: '待发布', published: '已发布' }
-const props = defineProps<{ permissions: string[]; initialArticleId?: string; refreshSession: () => Promise<void>; recoveryKey: string }>()
+const props = defineProps<{ permissions: string[]; initialArticleId?: string; refreshSession: (purpose?: 'edit' | 'image') => Promise<void>; recoveryKey: string }>()
 const creationId = ref(''), localCopies = shallowRef<NewDraftCopy[]>([])
 watch(() => props.permissions.includes('fire.content.edit'), allowed => {
   try { localCopies.value = allowed ? readNewDraftCopies(props.recoveryKey) : [] }
@@ -275,7 +275,7 @@ defineExpose({ canLeave })
             <section class="editor-workspace" aria-label="文章编辑工作区">
               <div v-if="!categoryChosen" class="category-gate"><div><h2>先选择文章分类</h2><p class="muted">选定分类后填写标题和正文；保存前不会创建后台记录。</p><ArticleKindPicker :disabled="!permissions.includes('fire.content.edit')" disabled-reason="当前身份没有内容编辑权限" @choose="chooseKind" /></div></div>
               <div v-else class="body-workspace">
-                <BodyEditor ref="bodyEditor" :model-value="form.content" :reset-key="editorGeneration" :disabled="!editable" :disabled-reason="editReason" :max-image-bytes="10 * 1024 * 1024" @error="ElMessage.error" @preview="previewHtml = $event" @change="markEdited" @cursor-section="cursorSection = $event">
+                <BodyEditor ref="bodyEditor" :model-value="form.content" :reset-key="editorGeneration" :refresh-image-session="() => refreshSession('image')" :disabled="!editable" :disabled-reason="editReason" :max-image-bytes="10 * 1024 * 1024" @error="ElMessage.error" @preview="previewHtml = $event" @change="markEdited" @cursor-section="cursorSection = $event">
                   <template v-if="splitMode === 'start-only'" #actions><div class="editor-pane-actions"><el-button text @click="toggleFocus">{{ focused ? '展开工作台' : '查看预览' }}</el-button><el-button v-if="!narrowEditor" text @click="togglePreview">预览全屏</el-button></div></template>
                 </BodyEditor>
                 <CaseOutline v-show="previewHtml.includes('<h2')" :html="previewHtml" :disabled="!editable" :disabled-reason="editReason" @focus="bodyEditor?.focusSection($event)" @insert="bodyEditor?.insertCase()" />

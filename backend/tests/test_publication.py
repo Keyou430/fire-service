@@ -30,6 +30,18 @@ def tick(app):
     return worker.run_once(app.state.database, app.state.settings, app.state.providers)
 
 
+def test_daily_card_picks_last_published_news_when_both_share_a_second(client, article, monkeypatch):
+    from app.time import now
+    timestamp = now()
+    monkeypatch.setattr(content, "now", lambda: timestamp)
+    second = client.post("/api/fire/admin/v1/articles", json={"title": "第二条资讯", "content": "<p>正文</p>"}).json()["data"]
+    # 同秒旧逻辑按随机文章 ID 排序，固定为先发布 ID 大的，再发布 ID 小的。
+    older, newer = sorted((article, second), key=lambda item: item["id"], reverse=True)
+    for item in (older, newer):
+        assert publish(client, item).status_code == 200
+    assert client.get("/api/fire/v1/daily-news").json()["data"]["article"]["id"] == newer["id"]
+
+
 def test_schedule_is_hidden_until_due_then_published_once(app, client, article, clock):
     queued = schedule(client, article, clock)
     assert queued["status"] == "scheduled" and queued["publishedRevision"] is None

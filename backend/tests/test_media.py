@@ -78,6 +78,35 @@ def test_invalid_floor_and_file_rejected(client):
     assert client.post("/api/fire/admin/v1/floor-maps/28F", data={"revision": "0", "operationId": "bad"}, files={"file": ("a.png", b"not an image", "image/png")}).status_code == 422
 
 
+def test_employee_can_reopen_older_image_after_a_second_news_article_is_published(app, client):
+    import re
+    from app import media as media_service
+    from unittest.mock import patch
+    base = "/api/fire/admin/v1"
+    uploaded = client.post(base+"/article-media", files={"file": ("one.png", png(), "image/png")}).json()["data"]
+    created = client.post(base+"/articles", json={"title": "旧资讯", "content": '<p>正文</p><img src="'+uploaded["previewUrl"]+'">'}).json()["data"]
+    assert publish(client, created).status_code == 200
+    second = client.post(base+"/articles", json={"title": "新资讯", "content": "<p>测验</p>"}).json()["data"]
+    assert publish(client, second).status_code == 200
+    app.state.test_identity.permissions = {"fire.read"}
+    employee = "/api/fire/v1"
+    assert {row["id"] for row in client.get(employee+"/news").json()["data"]["items"]} == {created["id"], second["id"]}
+    assert client.get(employee+"/daily-news").json()["data"]["article"]["id"] == second["id"]
+    route = employee+"/news/"+created["id"]
+    def source():
+        return re.search(r'src="([^"]+)"', client.get(route).json()["data"]["content"])[1]
+    first = source()
+    with patch.object(media_service, "now", return_value=media_service.now()+301):
+        assert client.get(first).json()["errorKey"] == "file_grant_expired"
+        refreshed = source()
+        assert refreshed != first
+        image = client.get(refreshed)
+        assert image.status_code == 200 and image.headers["content-type"] == "image/png"
+        with Image.open(BytesIO(image.content)) as decoded:
+            decoded.load()
+            assert decoded.size == (30, 20)
+
+
 def test_article_media_is_private_then_published_then_revoked(client):
     media = client.post("/api/fire/admin/v1/article-media", files={"file": ("a.png", png(), "image/png")}).json()["data"]
     created = client.post("/api/fire/admin/v1/articles", json={"title": "带图", "content": f'<p>图片</p><img src="/api/fire/media/{media["id"]}">'}).json()["data"]

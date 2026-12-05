@@ -70,11 +70,11 @@ async function requestFireRaw(key, data, resourceId) {
   const previewModule = require('./fireDevicePreview.js');
   const deviceSession = typeof previewModule.getFireDevicePreviewSession === 'function' ? await previewModule.getFireDevicePreviewSession() : null;
   const fire = deviceSession ? { baseURL: deviceSession.origin } : localTest ? { baseURL: localSession.origin } : Config.fire;
-  if (!fire || !fire.baseURL) throw createError('独立消防服务尚未配置', NOT_CONFIGURED);
+  if (!fire || !fire.baseURL) throw createError('独立消防服务尚未配置', NOT_CONFIGURED, 'fire_origin_missing');
   if (typeof fire.baseURL !== 'string') throw createError('消防接口配置无效', 'FIRE_INVALID_CONFIG');
   const base = fire.baseURL.replace(/\/$/, '');
   if (!deviceSession && !/^https:\/\/[a-zA-Z0-9.-]+(?::[0-9]+)?$/.test(base)) throw createError('消防接口配置无效', 'FIRE_INVALID_CONFIG');
-  if (!sessionProvider && !localTest && !deviceSession) throw createError('独立消防授权尚未接入', NOT_CONFIGURED);
+  if (!sessionProvider && !localTest && !deviceSession) throw createError('独立消防授权尚未接入', NOT_CONFIGURED, 'fire_provider_missing');
   const endpoint = typeof routes[key] === 'function' ? routes[key](resourceId) : routes[key];
   if (!endpoint) throw createError('消防内容准备中', NOT_CONFIGURED);
   if (!token && !localTest && !deviceSession) throw createError('请登录后查看', 401);

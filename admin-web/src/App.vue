@@ -16,15 +16,15 @@ function draftScope(identity: Session) {
 }
 function openWeatherArticle(id: string) { initialArticleId.value = id; page.value = 'content' }
 async function beforePageLeave() { return page.value !== 'content' || !contentWorkspace.value || await contentWorkspace.value.canLeave() }
-async function refreshDraftSession() {
+async function refreshContentSession(purpose: 'edit' | 'image' = 'edit') {
   const previous = session.value
   const latest = await api<Session>('/session')
   if (!previous || latest.subjectId !== previous.subjectId || latest.organization !== previous.organization) {
-    throw new Error('当前登录账号或单位已改变，请从原入口登录原账号后再保存草稿')
+    throw new Error('当前登录账号或单位已改变，请从原入口登录原账号后重试')
   }
   session.value = latest
   setCsrf(latest.csrfToken)
-  if (!latest.permissions.includes('fire.content.edit')) throw new Error('当前账号已无草稿编辑权限')
+  if (purpose === 'edit' && !latest.permissions.includes('fire.content.edit')) throw new Error('当前账号已无草稿编辑权限')
 }
 const navigation = [ { key: 'content', label: '资讯与固定宣导', permission: 'fire.content.edit' }, { key: 'weather', label: '天气预警处理', permission: 'fire.weather.review' }, { key: 'floor', label: '楼层图纸历史', permission: 'fire.map.manage' }, { key: 'runtime', label: '运行监测', permission: '' }, { key: 'integrations', label: '接入状态', permission: '' } ]
 function visible(item: typeof navigation[number]) { return item.key === 'runtime' ? session.value?.permissions.some(p => ['fire.content.publish','fire.weather.review'].includes(p)) : !item.permission || session.value?.permissions.includes(item.permission) || item.key === 'content' && session.value?.permissions.some(p => ['fire.content.publish', 'fire.content.send'].includes(p)) }
@@ -37,7 +37,7 @@ onMounted(load)
     <main v-if="loading" class="login-panel" aria-live="polite"><p>正在核验数管身份与权限…</p><el-skeleton :rows="3" animated /></main>
     <main v-else-if="!session" class="login-panel"><span class="eyebrow">统一身份入口</span><h1>从数管进入消防后台</h1><p>编辑资讯、管理楼层图纸，管理发布状态并处理天气预警。</p><el-alert :title="error || '请使用数管授予的身份与权限'" type="warning" :closable="false" /><p class="muted">数管单点登录资料尚未接入时，不提供本地管理员账号或演示登录。</p><div class="actions"><a class="primary-link" href="/auth/shuguan/start">通过数管授权进入</a><el-button @click="load">重新核验</el-button></div></main>
     <div v-else class="workspace top-navigation"><main class="main-content" :class="{ 'workspace-page': page === 'content' || page === 'floor' || page === 'weather' }">
-      <ContentView v-if="page === 'content'" ref="contentWorkspace" :key="draftScope(session)" :recovery-key="draftScope(session)" :initial-article-id="initialArticleId" :permissions="session.permissions" :refresh-session="refreshDraftSession" />
+      <ContentView v-if="page === 'content'" ref="contentWorkspace" :key="draftScope(session)" :recovery-key="draftScope(session)" :initial-article-id="initialArticleId" :permissions="session.permissions" :refresh-session="refreshContentSession" />
       <WeatherView v-else-if="page === 'weather'" :permissions="session.permissions" @open-article="openWeatherArticle" />
       <FloorView v-else-if="page === 'floor'" />
       <RuntimeView v-else-if="page === 'runtime'" :permissions="session.permissions" />

@@ -142,7 +142,8 @@ def news_detail(article_id: str, request: Request, identity=Depends(employee), d
 def daily(request: Request, date: str | None = None, identity=Depends(employee), db=Depends(get_db)):
     # Client dates never authorize future content or change the server business date.
     item = db.scalar(select(m.Article).where(m.Article.organization == identity.organization, m.Article.kind == "news",
-           m.Article.published_revision.is_not(None), m.Article.withdrawn == False).order_by(m.Article.published_at.desc(), m.Article.id.desc()).limit(1))
+             m.Article.published_revision.is_not(None), m.Article.withdrawn == False).order_by(
+                 m.Article.published_at.desc(), m.Article.publication_order.desc(), m.Article.id.desc()).limit(1))
     return {"data": {"businessDate": business_date(), "article": content.view(db, item, True) if item else None}}
 
 

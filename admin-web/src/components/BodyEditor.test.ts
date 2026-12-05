@@ -10,11 +10,11 @@ import type { Editor } from '@tiptap/vue-3'
 type EditorApi = { insertCase(): Promise<void>; getContent(): string; isUploading(): boolean }
 let app: ReturnType<typeof createApp>, host: HTMLDivElement, previews: string[], errors: string[]
 let editorState: { modelValue: string; resetKey: number; disabled: boolean }
-async function mount(initial = '<p></p>') {
+async function mount(initial = '<p></p>', refreshImageSession?: () => Promise<void>) {
   previews = []; errors = []; editorState = reactive({ modelValue: initial, resetKey: 0, disabled: false })
   host = document.createElement('div'); document.body.append(host)
   let instance!: EditorApi
-  app = createApp({ render: () => h(BodyEditor, { ...editorState, ref: (value: unknown) => { instance = value as EditorApi }, onPreview: (value: string) => previews.push(value), onError: (value: string) => errors.push(value) }) })
+  app = createApp({ render: () => h(BodyEditor, { ...editorState, refreshImageSession, ref: (value: unknown) => { instance = value as EditorApi }, onPreview: (value: string) => previews.push(value), onError: (value: string) => errors.push(value) }) })
   app.mount(host); await nextTick(); return instance
 }
 function linkButton() { const button = [...host.querySelectorAll('button')].find(value => value.textContent?.trim() === '链接'); if (!button) throw new Error('Link button missing'); return button }
@@ -156,6 +156,20 @@ describe('single image or video attachment', () => {
     img.dispatchEvent(new Event('load')); await nextTick()
     expect(host.textContent).not.toContain('重新加载图片')
     expect(editor.getContent()).toBe(saved); expect(mediaApi).toHaveBeenCalledTimes(1)
+  })
+  it('rechecks the session before reloading a previously published image', async () => {
+    const verify = vi.fn().mockRejectedValueOnce(Object.assign(new Error('请登录'), {status: 401})).mockResolvedValue(undefined)
+    await mount('<img src="' + uploaded.previewUrl + '">', verify)
+    const img = host.querySelector<HTMLImageElement>('.tiptap img')!
+    img.dispatchEvent(new Event('error')); await nextTick()
+    const set = vi.spyOn(img, 'setAttribute')
+    const retry = [...host.querySelectorAll('button')].find(b => b.textContent?.trim() === '重新加载图片')!
+    retry.click(); await nextTick(); await nextTick()
+    expect(verify).toHaveBeenCalledTimes(1)
+    expect(set).not.toHaveBeenCalledWith('src', uploaded.previewUrl)
+    expect(host.textContent).toContain('新标签页')
+    retry.click(); await nextTick(); await nextTick()
+    expect(set).toHaveBeenCalledWith('src', uploaded.previewUrl)
   })
   it('uses the selected file only for display after a read failure and releases it on article change', async () => {
     const create = vi.fn(() => 'blob:local-preview'), revoke = vi.fn()

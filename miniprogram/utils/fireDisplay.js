@@ -11,7 +11,11 @@ function formatFireDate(value) {
 function getFireErrorState(error) {
   const code = error && error.code;
   if (code === 'FIRE_NOT_CONFIGURED') {
-    return { status: 'pending', message: '内容准备中，发布后将在这里展示' };
+    const messages = {
+      fire_origin_missing: '小程序尚未配置消防服务地址，请联系维护人员。',
+      fire_provider_missing: '小程序尚未接入消防员工授权，请联系维护人员。'
+    };
+    return { status: 'pending', message: messages[error.errorKey] || '小程序的消防服务尚未接入，请联系维护人员。' };
   }
   if (code === 'FIRE_PREVIEW_AUTH_REQUIRED') {
     return { status: 'preview', message: '本次预览授权无效、已使用或已到期。请让开发人员重新生成二维码，再用当前微信账号扫码；微信登录不能恢复预览授权。' };
@@ -47,14 +51,14 @@ function buildDailyFireCard(data) {
 function buildFireStateCard(error) {
   const state = getFireErrorState(error);
   const titles = {
-    pending: '消防资讯准备中',
+    pending: '消防服务尚未接入',
     login: '登录后查看消防资讯',
     preview: '需要重新扫码预览',
     forbidden: '暂无资讯查看权限',
     missing: '资讯暂不可用',
     error: '资讯暂时无法加载'
   };
-  return { label: '每日消防资讯', title: titles[state.status], summary: '点击进入消防专区', date: '', articleId: '' };
+  return { label: '每日消防资讯', title: titles[state.status], summary: state.status === 'pending' ? state.message : '点击进入消防专区', date: '', articleId: '' };
 }
 
 // Display-only enhancement for this service's canonical HTML, never a sanitizer.

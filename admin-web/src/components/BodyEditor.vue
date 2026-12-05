@@ -10,7 +10,7 @@ import { caseTemplate } from '../caseTemplate'
 import { api, type MediaView } from '../api'
 import { attachmentCount, attachmentLimitMessage, loadArticleContent, singleAttachment } from '../singleAttachment'
 
-const props = defineProps<{ modelValue: string; resetKey?: number; disabled?: boolean; disabledReason?: string; maxImageBytes?: number }>()
+const props = defineProps<{ modelValue: string; resetKey?: number; disabled?: boolean; disabledReason?: string; maxImageBytes?: number; refreshImageSession?: () => Promise<void> }>()
 const emit = defineEmits<{ error: [message: string]; preview: [html: string]; change: []; 'cursor-section': [index: number] }>()
 let previewTimer: ReturnType<typeof setTimeout> | undefined, maximumTimer: ReturnType<typeof setTimeout> | undefined
 let lastLength = props.modelValue.length
@@ -24,6 +24,7 @@ onMounted(emitPreview)
 onBeforeUnmount(clearPreview)
 const changed = ref(false), uploading = ref(false), linking = ref(false), attachments = ref(0)
 const failedImage = ref<HTMLImageElement | null>(null)
+const checkingImage = ref(false), imageSessionError = ref('')
 let uploadedImage: { path: string; file: File; objectUrl?: string } | undefined
 const localDisplays = new Set<HTMLImageElement>()
 const usingLocalImage = ref(false)
@@ -37,6 +38,7 @@ function forgetImage() {
   if (uploadedImage?.objectUrl) URL.revokeObjectURL(uploadedImage.objectUrl)
   uploadedImage = undefined
   failedImage.value = null
+  imageSessionError.value = ''
 }
 function imageResult(event: Event) {
   const img = event.target
@@ -54,11 +56,23 @@ function imageResult(event: Event) {
   img.srcset = uploadedImage.objectUrl
   usingLocalImage.value = true
 }
-function retryImage() {
-  const img = failedImage.value, src = img?.getAttribute('src')
-  clearLocalDisplays()
-  if (img?.isConnected && src) img.setAttribute('src', src)
-  else failedImage.value = null
+async function retryImage() {
+  const img = failedImage.value, src = img?.getAttribute('src'), generation = props.resetKey
+  if (!img?.isConnected || !src || checkingImage.value) return
+  checkingImage.value = true; imageSessionError.value = ''
+  try {
+    if (props.refreshImageSession) await props.refreshImageSession()
+    // 身份核验期间可能已切换文章，只重载原节点。
+    if (generation !== props.resetKey || !img.isConnected || img.getAttribute('src') !== src) return
+    clearLocalDisplays()
+    img.setAttribute('src', src)
+  } catch (error) {
+    if (generation !== props.resetKey || !img.isConnected) return
+    const failure = error as { status?: number; errorKey?: string; message?: string }
+    imageSessionError.value = failure.status === 401 || failure.errorKey === 'login_required'
+      ? '登录已失效。请在新标签页从数管登录同一账号和单位，再返回重新加载图片。'
+      : failure.message || '图片读取身份核验失败，请稍后重试。'
+  } finally { checkingImage.value = false }
 }
 watch(attachments, count => { if (!count) forgetImage() })
 onBeforeUnmount(forgetImage)
@@ -172,7 +186,7 @@ async function upload(event: Event, kind: 'image' | 'video' = 'image') {
       <DisabledHint help="正文最多一个附件；MP4：H.264视频、可选AAC音频，50MiB以内、最长30分钟" :reason="uploadReason"><label class="upload-label" :class="{ 'is-disabled': !!uploadReason }">{{ uploading ? '上传校验中…' : '上传视频' }}<input aria-label="上传正文视频" type="file" accept="video/mp4,.mp4" :disabled="!!uploadReason" @change="upload($event, 'video')"></label></DisabledHint>
     </div>
     <p class="attachment-hint" role="status" aria-live="polite">{{ attachments > 1 ? '历史正文含多个附件，请删减至一个后保存、发布或发送；不会自动删除' : attachments ? '已添加一个附件；如需更换，请先选中并删除已有图片或视频' : '最多一个附件：图片或视频二选一；不上传则仅发送文本' }}</p>
-    <p v-if="failedImage || usingLocalImage" role="alert" class="attachment-hint">{{ usingLocalImage ? '服务器图片未能加载，当前使用本次选择的本机图片预览。' : '图片未能加载，请核对登录会话。' }}<el-button text @click="retryImage">重新加载图片</el-button></p>
+    <p v-if="failedImage || usingLocalImage" role="alert" class="attachment-hint">{{ imageSessionError || (usingLocalImage ? '服务器图片未能加载，当前使用本次选择的本机图片预览。' : '图片未能加载，请核对登录会话。') }}<el-button text :loading="checkingImage" @click="retryImage">重新加载图片</el-button></p>
     <EditorContent :editor="editor" class="editor-document" @error.capture="imageResult" @load.capture="imageResult" />
   </section>
 </template>
