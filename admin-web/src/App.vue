@@ -11,6 +11,9 @@ const WeatherView = defineAsyncComponent(() => import('./views/WeatherView.vue')
 const RuntimeView = defineAsyncComponent(() => import('./views/RuntimeView.vue'))
 const session = ref<Session | null>(null), status = ref<Integrations | null>(null), loading = ref(true), error = ref(''), page = ref('content')
 const initialArticleId = ref<string>(), contentWorkspace = ref<{ canLeave: () => Promise<boolean> }>()
+function draftScope(identity: Session) {
+  return 'fire-admin:new-drafts:v1:' + encodeURIComponent(identity.organization) + ':' + encodeURIComponent(identity.subjectId)
+}
 function openWeatherArticle(id: string) { initialArticleId.value = id; page.value = 'content' }
 async function beforePageLeave() { return page.value !== 'content' || !contentWorkspace.value || await contentWorkspace.value.canLeave() }
 async function refreshDraftSession() {
@@ -34,7 +37,7 @@ onMounted(load)
     <main v-if="loading" class="login-panel" aria-live="polite"><p>正在核验数管身份与权限…</p><el-skeleton :rows="3" animated /></main>
     <main v-else-if="!session" class="login-panel"><span class="eyebrow">统一身份入口</span><h1>从数管进入消防后台</h1><p>编辑资讯、管理楼层图纸，管理发布状态并处理天气预警。</p><el-alert :title="error || '请使用数管授予的身份与权限'" type="warning" :closable="false" /><p class="muted">数管单点登录资料尚未接入时，不提供本地管理员账号或演示登录。</p><div class="actions"><a class="primary-link" href="/auth/shuguan/start">通过数管授权进入</a><el-button @click="load">重新核验</el-button></div></main>
     <div v-else class="workspace top-navigation"><main class="main-content" :class="{ 'workspace-page': page === 'content' || page === 'floor' || page === 'weather' }">
-      <ContentView v-if="page === 'content'" ref="contentWorkspace" :initial-article-id="initialArticleId" :permissions="session.permissions" :refresh-session="refreshDraftSession" />
+      <ContentView v-if="page === 'content'" ref="contentWorkspace" :key="draftScope(session)" :recovery-key="draftScope(session)" :initial-article-id="initialArticleId" :permissions="session.permissions" :refresh-session="refreshDraftSession" />
       <WeatherView v-else-if="page === 'weather'" :permissions="session.permissions" @open-article="openWeatherArticle" />
       <FloorView v-else-if="page === 'floor'" />
       <RuntimeView v-else-if="page === 'runtime'" :permissions="session.permissions" />

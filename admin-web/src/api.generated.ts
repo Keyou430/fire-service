@@ -2042,7 +2042,9 @@ export interface operations {
     create_article_api_fire_admin_v1_articles_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };

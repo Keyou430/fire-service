@@ -1,8 +1,10 @@
 """Draft revisions and four publication transitions. No content delivery side effects."""
 from html.parser import HTMLParser
+import hashlib
 import json
 import re
 import nh3
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy import update, select, func
 from . import models as m
 from .errors import DomainError, conflict, not_found
@@ -69,11 +71,26 @@ def view(db, article, published=False):
         "status": "published" if article.published_revision is not None and not article.withdrawn else "scheduled" if article.scheduled_at is not None else "draft"}
 
 
-def create(db, identity, data):
+def create(db, identity, data, creation_key=None):
     html, media_ids = sanitize(db, identity.organization, data.content)
-    item = m.Article(organization=identity.organization, kind=data.kind)
-    db.add(item)
-    db.flush()
+    if creation_key is None:
+        item = m.Article(organization=identity.organization, kind=data.kind)
+        db.add(item)
+        db.flush()
+    else:
+        # 同一单位、账号和创建编号只对应一篇文章。用主键原子占位，让并发重试也只能创建一次。
+        scope = json.dumps(["draft-create-v1", identity.organization, identity.subject, creation_key])
+        article_id = hashlib.sha256(scope.encode("utf-8")).hexdigest()[:32]
+        inserted = db.execute(insert(m.Article).values(id=article_id, organization=identity.organization,
+            kind=data.kind).on_conflict_do_nothing(index_elements=["id"])).rowcount
+        item = db.get(m.Article, article_id)
+        if not inserted:
+            first = db.get(m.ArticleRevision, (article_id, 1))
+            if (item.organization == identity.organization and first and first.author == identity.subject
+                    and item.publication_version == 1 and item.revision == 1 and item.kind == data.kind
+                    and (first.title, first.summary, first.content) == (data.title, data.summary, html)):
+                return item
+            raise DomainError(409, "draft_already_created", "这次创建已生成文章，请核对内容列表后从原文章继续编辑")
     db.add(m.ArticleRevision(article_id=item.id, revision=1, title=data.title, summary=data.summary,
         content=html, media_ids=json.dumps(media_ids), author=identity.subject))
     record(db, identity, "article.create", item.id)

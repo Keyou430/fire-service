@@ -15,8 +15,16 @@ import BodyEditor from '../components/BodyEditor.vue'
 import ManualYiyiSend from '../components/ManualYiyiSend.vue'
 import { api, json, type Article, type ArticlePage, type ArticleInput } from '../api'
 import { editorImages, dateText, minuteInShanghai } from '../schedule'
+import { createOperationId } from '../operationId'
+import { readNewDraftCopies, type NewDraftCopy } from '../newDraftRecovery'
+import { sanitizePreview } from '../preview/sanitize'
 const publicationLabels = { draft: '草稿', scheduled: '待发布', published: '已发布' }
-const props = defineProps<{ permissions: string[]; initialArticleId?: string; refreshSession: () => Promise<void> }>()
+const props = defineProps<{ permissions: string[]; initialArticleId?: string; refreshSession: () => Promise<void>; recoveryKey: string }>()
+const creationId = ref(''), localCopies = shallowRef<NewDraftCopy[]>([])
+watch(() => props.permissions.includes('fire.content.edit'), allowed => {
+  try { localCopies.value = allowed ? readNewDraftCopies(props.recoveryKey) : [] }
+  catch { localCopies.value = [] }
+}, { immediate: true })
 const needsLogin = ref(false)
 const articleLinks = ref<InstanceType<typeof ArticleLinks>>(), linkageDirty = ref(false)
 const editorGeneration = ref(0), bodyEditor = ref<InstanceType<typeof BodyEditor>>()
@@ -58,7 +66,7 @@ function requestNew() { if (!busy.value && props.permissions.includes('fire.cont
 async function chooseKind(kind: ArticleInput['kind']) {
   if (busy.value || !props.permissions.includes('fire.content.edit')) return
   if (!await canLeave()) return
-  select(null); form.value.kind = kind; categoryChosen.value = true; categoryDialogOpen.value = false
+  select(null); creationId.value = ''; form.value.kind = kind; categoryChosen.value = true; categoryDialogOpen.value = false
   if (focused.value) toggleFocus(); changeSplitMode('split'); await openProperties(true)
 }
 function requestPublication(action: 'publish' | 'schedule' | 'cancel-publication' | 'withdraw') { if (action === 'schedule') scheduleOpen.value = true; else void runPublication(action) }
@@ -123,21 +131,59 @@ onMounted(() => { publicationTimer = setInterval(() => { void refreshPublication
 watch(filter, () => { void load() })
 function select(item: Article | null) { publicationRefreshError.value = ''; categoryChosen.value = !!item; scheduleOpen.value = false; previewRequest++; editorGeneration.value++; current.value = item; preview.value = ''; scheduledAt.value = ''; form.value = item ? { title: item.title, summary: item.summary, content: editorImages(item.content), kind: item.kind } : { title: '', summary: '', content: '<p></p>', kind: 'news' }; previewHtml.value = form.value.content; verifyState.value = 'local'; verifyError.value = ''; verifiedRevision.value = undefined; dirty.value = false; cursorSection.value = -1; saveAttempted.value = false; actionFailure.value = '' }
 function unsaved() { return linkageDirty.value || bodyEditor.value?.hasChanges() || !!current.value && (form.value.title !== current.value.title || form.value.summary !== current.value.summary || form.value.kind !== current.value.kind) }
+function keepNewDraft(id: string, form: ArticleInput): string {
+  try {
+    sessionStorage.setItem(props.recoveryKey + ':' + id, JSON.stringify(form))
+    localCopies.value = [...localCopies.value.filter(copy => copy.creationId !== id), { creationId: id, form }]
+    return '本标签页已暂存本次提交，刷新后可恢复。'
+  } catch { return '浏览器暂存失败，请保留编辑页并复制正文。' }
+}
+function removeNewDraft(id: string) {
+  try {
+    sessionStorage.removeItem(props.recoveryKey + ':' + id)
+    localCopies.value = localCopies.value.filter(copy => copy.creationId !== id)
+  } catch { ElMessage.warning('本地副本清理失败，可在本标签页手动清除') }
+}
+async function restoreNewDraft(copy: NewDraftCopy) {
+  if (!props.permissions.includes('fire.content.edit') || !await canLeave()) return
+  select(null)
+  const safe = document.createElement('div')
+  safe.append(sanitizePreview(copy.form.content))
+  form.value = { ...copy.form, content: safe.innerHTML }
+  creationId.value = copy.creationId; needsLogin.value = true; categoryChosen.value = true; dirty.value = true
+  previewHtml.value = form.value.content; listOpen.value = false
+  actionFailure.value = '已恢复本地草稿。请先核对内容列表，确认后再保存到服务器。'
+}
+async function discardNewDraft(id: string) {
+  try { await ElMessageBox.confirm('清除本标签页中这篇草稿的副本？', '清除本地副本') }
+  catch { return }
+  removeNewDraft(id)
+}
 async function save(): Promise<Article | null> {
   if (!editable.value) return null
   if (bodyEditor.value?.isUploading()) { ElMessage.warning('请等待媒体上传完成'); return null }
   if (!form.value.title.trim()) { ElMessage.warning('请填写标题'); return null }
   busy.value = true
+  let attemptedCreation: NewDraftCopy | undefined
   try {
     if (needsLogin.value) {
       await props.refreshSession()
       needsLogin.value = false
     }
     const existing = current.value
-    const item = await api<Article>(existing ? '/articles/' + existing.id : '/articles', json(existing ? 'PUT' : 'POST', {
-      ...form.value, content: bodyEditor.value?.getContent() ?? form.value.content,
+    const submitted = { ...form.value, content: bodyEditor.value?.getContent() ?? form.value.content }
+    const options = json(existing ? 'PUT' : 'POST', {
+      ...submitted,
       ...(existing ? { revision: existing.revision, publicationVersion: existing.publicationVersion } : {}),
-    }))
+    })
+    if (!existing) {
+      creationId.value ||= createOperationId()
+      attemptedCreation = { creationId: creationId.value, form: submitted }
+      options.headers = { 'Idempotency-Key': creationId.value }
+    }
+    const item = await api<Article>(existing ? '/articles/' + existing.id : '/articles', options)
+    if (attemptedCreation && localCopies.value.some(copy => copy.creationId === creationId.value)) removeNewDraft(creationId.value)
+    attemptedCreation = undefined
     current.value = item
     const saved = await articleLinks.value?.save(item) ?? item
     select(saved); await load(); ElMessage.success('草稿已保存')
@@ -147,9 +193,14 @@ async function save(): Promise<Article | null> {
     const failure = error as { status?: number; errorKey?: string }
     if (failure.errorKey === 'invalid_response' || failure.errorKey === 'request_blocked' || failure.status === 0) {
       message += '。保存结果尚未确认。请保留本页，点“核对内容列表”查看文章和修订号，再决定是否重试。'
+      if (attemptedCreation) {
+        needsLogin.value = true
+        message += keepNewDraft(attemptedCreation.creationId, attemptedCreation.form)
+      }
     } else if (failure.status === 401 || failure.errorKey === 'login_required') {
       needsLogin.value = true
       message = '登录会话未被接受。请保留本页，在新标签页从原入口登录同一账号和单位，再点保存草稿。' + message
+      if (attemptedCreation) message += '。' + keepNewDraft(attemptedCreation.creationId, attemptedCreation.form)
     }
     actionFailure.value = message; ElMessage.error(message)
     return null
@@ -207,6 +258,13 @@ defineExpose({ canLeave })
         <template #navigation><DisabledHint :reason="(busy) ? (isVerifying ? '正在核验文章，请等待完成' : '正在处理文章，请等待当前操作完成') : ''"><el-button :disabled="busy" :type="listError ? 'danger' : undefined" @click="listOpen = true">内容列表{{ listError ? ' · 加载失败' : ' (' + items.length + ')' }}</el-button></DisabledHint><DisabledHint :reason="(busy || !permissions.includes('fire.content.edit')) ? (busy ? '正在处理文章，请稍候' : '当前身份没有内容编辑权限') : ''"><el-button :disabled="busy || !permissions.includes('fire.content.edit')" @click="requestNew">新建</el-button></DisabledHint></template>
       </PublishBar>
     </header>
+    <div v-if="localCopies.length && permissions.includes('fire.content.edit')" class="draft-copies" aria-label="本标签页的草稿副本">
+      <div v-for="copy in localCopies" :key="copy.creationId">
+        <span>本地副本 · {{ copy.form.title }}</span>
+        <el-button text :disabled="busy || isVerifying" @click="restoreNewDraft(copy)">恢复本地草稿</el-button>
+        <el-button text :disabled="busy || isVerifying" @click="discardNewDraft(copy.creationId)">清除副本</el-button>
+      </div>
+    </div>
     <ArticleLinks ref="articleLinks" :article="current" :editable="editable" @dirty="linkageDirty = $event" />
     <div class="content-main">
       <div v-if="!narrowProperties" :id="propertiesPanelId" class="properties-column" :class="{ 'is-collapsed': propertiesCollapsed || focused }" :aria-hidden="propertiesCollapsed || focused || undefined" :inert="propertiesCollapsed || focused || undefined"><div class="properties-column-inner"><ArticleProperties ref="inlineProperties" v-model="form" :editable="editable" :disabled-reason="editReason" :chosen="categoryChosen" :save-attempted="saveAttempted" collapsible @collapse="collapseProperties" /></div></div>
@@ -240,6 +298,7 @@ defineExpose({ canLeave })
 .content-workspace{height:100%;min-height:0;display:flex;flex-direction:column}
 .content-workspace>.page-header{flex:none;align-items:center;margin-bottom:12px;gap:10px;flex-wrap:wrap}
 .content-heading{display:flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap}
+.draft-copies{max-height:7rem;overflow:auto;flex:none}.draft-copies>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.draft-copies span{overflow-wrap:anywhere}
 .page-header h1{margin:0;font-size:18px;line-height:28px}
 .content-workspace>:deep(.article-links){flex:none;max-height:210px;overflow:auto;margin-bottom:8px}
 .content-main{flex:1;min-height:0;min-width:0;display:flex;gap:12px}

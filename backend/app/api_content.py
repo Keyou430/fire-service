@@ -1,7 +1,7 @@
 import hashlib
 import secrets
 from typing import Literal
-from fastapi import APIRouter, Depends, Request, Query
+from fastapi import APIRouter, Depends, Header, Request, Query
 from sqlalchemy import select, and_, or_, func
 from . import models as m, schemas as s, content, media, admin_articles
 from .db import get_db
@@ -34,8 +34,9 @@ def articles(request: Request, pageSize: int = Query(200, ge=1, le=200), cursor:
 
 
 @router.post("/api/fire/admin/v1/articles", response_model=s.Envelope[s.ArticleView])
-def create_article(data: s.ArticleInput, identity=Depends(admin_read), db=Depends(get_db)):
-    item = content.create(db, identity, data)
+def create_article(data: s.ArticleInput, idempotency_key: str | None = Header(None, alias="Idempotency-Key",
+                   pattern=r"^[0-9a-f]{32}$"), identity=Depends(admin_read), db=Depends(get_db)):
+    item = content.create(db, identity, data, idempotency_key)
     result = content.view(db, item)
     db.commit()
     return {"data": result}

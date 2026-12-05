@@ -1,6 +1,48 @@
 from conftest import publish, transition
 
 
+def test_retried_creation_returns_the_same_draft_but_never_overwrites_another_version(client):
+    path = "/api/fire/admin/v1/articles"
+    headers = {"Idempotency-Key": "ab" * 16}
+    body = {"title": "巡查草稿", "content": "<p>检查通道</p>"}
+    original = client.post(path, json=body, headers=headers).json()["data"]
+    replay = client.post(path, json=body, headers=headers)
+    assert replay.json()["data"] == original
+    changed = client.post(path, json={**body, "title": "改过标题"}, headers=headers)
+    assert changed.status_code == 409
+    assert client.get(path).json()["data"]["items"] == [original]
+    update = {**body, "revision": original["revision"], "publicationVersion": original["publicationVersion"]}
+    assert client.put(path + "/" + original["id"], json=update).status_code == 200
+    assert client.post(path, json=body, headers=headers).status_code == 409
+    assert client.post(path, json=body, headers={"Idempotency-Key": "invalid"}).status_code == 422
+    assert client.post(path, json=body).json()["data"]["id"] != original["id"]
+
+
+def test_simultaneous_creations_with_same_key_create_one_revision(app):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from fastapi.testclient import TestClient
+    from sqlalchemy import func, select
+    from app.models import Article, ArticleRevision, Audit
+
+    gate = Barrier(2)
+    def send():
+        with TestClient(app) as browser:
+            browser.cookies.set("fire_session", "test-session")
+            gate.wait(timeout=10)
+            return browser.post("/api/fire/admin/v1/articles", json={"title": "并发", "content": "<p>正文</p>"},
+                headers={"Idempotency-Key": "bc" * 16, "Origin": "https://fire.example.test", "X-CSRF-Token": "csrf-test"})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(send) for _ in range(2)]
+        responses = [f.result(timeout=15) for f in futures]
+    assert all(response.status_code == 200 for response in responses)
+    assert responses[0].json()["data"] == responses[1].json()["data"]
+    with app.state.database() as db:
+        for model in (Article, ArticleRevision, Audit):
+            assert db.scalar(select(func.count()).select_from(model)) == 1
+
+
 def test_draft_hidden_publish_read_and_withdraw(client, article):
     assert client.get(f"/api/fire/v1/news/{article['id']}").status_code == 404
     published = publish(client, article).json()["data"]
