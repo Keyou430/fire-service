@@ -4,7 +4,7 @@ from sqlalchemy import select
 from . import models as m, schemas as s, media
 from .article_video import store_video
 from .db import get_db
-from .security import require_permission
+from .security import require_any_permission, require_permission
 from .errors import not_found, DomainError
 from .audit import record
 
@@ -38,7 +38,15 @@ async def upload_article_video(request: Request, file: UploadFile = File(), iden
 
 
 @router.get("/api/fire/admin/v1/article-media/{media_id}")
-def preview_media(media_id: str, request: Request, identity=Depends(require_permission("fire.content.edit")), db=Depends(get_db)):
+def preview_media(media_id: str, request: Request,
+                  identity=Depends(require_any_permission("fire.content.edit", "fire.content.publish")), db=Depends(get_db)):
+    if "fire.content.edit" not in identity.permissions:
+        # 发布人员只可审阅本单位文章当前修订引用的附件；排除未入稿及已移除的上传。
+        referenced = select(m.ArticleRevision.article_id).join(m.Article, m.Article.id == m.ArticleRevision.article_id).where(
+            m.Article.organization == identity.organization, m.ArticleRevision.revision == m.Article.revision,
+            m.ArticleRevision.media_ids.contains('"' + media_id + '"', autoescape=True))
+        if not db.scalar(select(referenced.exists())):
+            raise DomainError(403, "permission_denied", "当前账号仅可审阅文章当前版本引用的附件")
     item = db.get(m.Media, media_id)
     if not item or item.organization != identity.organization or item.purpose != "article":
         not_found()

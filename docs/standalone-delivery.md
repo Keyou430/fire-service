@@ -51,6 +51,24 @@
 - FIRE_PUBLIC_ORIGIN必须等于实际消防Origin，包含协议和非默认端口（如有），不含/admin/路径。前端写操作的Origin与后端配置须一致。
 - 当前API可选托管/admin/，适合已有集成方式；独立交付使用Nginx直接提供静态资源，后端没有dist也可运行。
 
+### 服务器直跑时排查保存返回 HTML、图片读取 401
+
+若采用 FastAPI 同时提供页面和接口，先构建 `admin-web/dist`，再启动或重启 API，从该服务的 `/admin/` 进入。已有独立静态站点时，让浏览器从同一协议、主机和端口访问页面与 `/api/fire/`。API 进程的 `FIRE_PUBLIC_ORIGIN` 填浏览器地址栏的源，包含非默认端口。身份接入和各权限的配置责任见[权限映射表](shuguan-integration-2026-12-03.md)。
+
+| 在同一标签页的 Network 中核对 | 结果与处理 |
+| --- | --- |
+| 保存接口返回 HTTP 200、Content-Type 为 text/html，Response 为网页 | 当前响应无法确认草稿是否写入。先按请求时间、方法及请求编号对照网关日志与 API 的 requests.jsonl，再从内容列表核对文章或修订号，避免重复新建。 |
+| `GET /api/fire/admin/v1/session` | 正常返回 200 和当前单位、权限。401 表示该请求的会话未获认可。保留编辑页，从原授权入口另开标签页登录同一账号和单位，再点保存。若返回 `503 identity_not_connected`，检查真实身份提供器的接入。 |
+| 新建 `POST /api/fire/admin/v1/articles` 或修改 `PUT /api/fire/admin/v1/articles/{id}` | 401 时对比该请求与 session 请求的目标站点、是否携带会话，以及响应的 `errorKey`。403 的 `permission_denied` 需要核对 `fire.content.edit`；`csrf_failed` 需要核对浏览器 Origin 和当前会话的 CSRF。409 表示状态或修订冲突，先保留修改、重新核对文章版本。 |
+| `POST /api/fire/admin/v1/article-media` 成功，随后访问返回的 `previewUrl` | 正常是 200 和 `image/png`。GET 返回 401 时，核对原生图片请求能否携带同源会话。若统一登录使用 `fire_session` Cookie，其 Domain、Path、Secure、SameSite 须覆盖实际请求；若由可信网关认证，须同时处理 JSON 接口和媒体 GET。仅给 JavaScript 请求加 Bearer 不会让原生图片请求带上该头。 |
+| 浏览器收到 401，但响应没有消防 API 的 JSON | 对照请求时间、请求编号与 `FIRE_DATA_DIR/logs/requests.jsonl`。先确认请求到了哪个服务，以及网关是否先返回了 401；无需复制 Cookie 或令牌值。 |
+
+正文图片通过表单上传，草稿只保存媒体引用。编辑人员可预览本单位上传的文章附件，发布人员可审阅本单位文章当前修订引用的附件，仅有发送权限的账号通过已发布版本的限时地址看图。这样在另一台浏览器打开文章时仍能读取图片，撤回后已签发的发布地址也会失效。
+
+**网关修正与验收。** 若 HTML 是管理首页，核对外部站点对 POST、PUT 的路由：原样转发 `/api/fire/` 路径、请求方法和请求体到消防 API，静态首页回退仅用于页面路径。若 HTML 是登录页，核对跳转链和会话传递，让 API 路径保留认证并返回 JSON 401；交互式登录走页面入口。若消防日志已记录该 POST 而浏览器仍收到 HTML，继续核对网关的上游地址、响应状态改写和自定义错误页。只改 Content-Type 不能修正响应体。
+
+用已授权的测试账号新建带唯一标题的草稿。POST 成功应返回 `application/json`、`code: 200`、`data.id` 和 `status: draft`；修改同一草稿后 PUT 应返回递增的 revision。上传图片后用同一会话 GET 返回的 previewUrl，应为 200、image/png。新版编辑器可在服务端上传成功、读图失败时使用本机所选图片临时预览；保存后重新打开草稿仍须从服务器读图，才能验收跨设备可用性。在正文光标处插入 HTTPS 链接，保存并重新打开后核对链接文字与 href。
+
 部署模板位于deploy/nginx.conf.example、deploy/fire-api.service.example、deploy/fire-worker.service.example。示例中的CONFIRMED域名、证书、端口和路径须按目标环境替换，文件尚未在生产启用。
 
 ## 构建和部署顺序

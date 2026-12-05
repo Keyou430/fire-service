@@ -2,6 +2,24 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from './api'
 afterEach(() => vi.unstubAllGlobals())
 describe('safe API error references', () => {
+  it.each([
+    ['<html>private-login-page</html>', 'text/html', 'HTML'],
+    ['', 'application/json', '空响应'],
+    ['{"partial":', 'application/json', '有效 JSON'],
+    ['{"code":200}', 'application/json', 'data'],
+  ])('identifies unusable successful responses without exposing their body', async (body, type, reason) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { headers: { 'Content-Type': type } })))
+    const error = await api('/articles', { method: 'POST' }).catch(e => e)
+    expect(error).toBeInstanceOf(ApiError)
+    if (!(error instanceof ApiError)) throw new Error('Expected ApiError')
+    expect(error.message).toContain('HTTP 200')
+    expect(error.message).toContain(reason)
+    expect(error.message).not.toContain('private-login-page')
+  })
+  it('preserves a login error wrapped in HTTP 200', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({code:401,errorKey:'login_required',msg:'请登录'})))
+    await expect(api('/articles')).rejects.toMatchObject({status:200,errorKey:'login_required',message:'请登录'})
+  })
   it('preserves a server request id and error status', async () => {
     const id = 'a'.repeat(32)
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({code:409,msg:'版本冲突',errorKey:'conflict'}), {status:409,headers:{'X-Request-Id':id}})))

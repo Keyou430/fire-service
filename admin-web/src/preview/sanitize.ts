@@ -1,6 +1,11 @@
 import DOMPurify from 'dompurify'
 const tags = ['p', 'br', 'h2', 'h3', 'strong', 'b', 'em', 'i', 'ul', 'ol', 'li', 'blockquote', 'a', 'img', 'video']
 const media = /^\/api\/fire\/(?:admin\/v1\/article-media|media)\/[a-f0-9]{32}$/
+function isPreviewMedia(src: string) {
+  if (media.test(src)) return true
+  // 仅发送权限看到的是服务端签发的同源临时文件地址。
+  return src.startsWith(location.origin + '/') && /^\/api\/fire\/files\/[A-Za-z0-9_-]{43}$/.test(src.slice(location.origin.length))
+}
 // Gray uploads use a different, verified media host; keep this opt-in.
 const grayMedia = /^https:\/\/upstream\.example\.invalid\/com\/fire\/img\/[a-zA-Z0-9_-]+\.(?:png|jpe?g)(?:\?[^#\\\s]*)?$/i
 export function sanitizePreview(html: string, grayPublication = false): DocumentFragment {
@@ -14,12 +19,12 @@ export function sanitizePreview(html: string, grayPublication = false): Document
       element.setAttribute('rel', 'noopener noreferrer')
     }
     if (element.tagName === 'VIDEO') {
-      if (!media.test(element.getAttribute('src') || '')) { element.remove(); continue }
+      if (!isPreviewMedia(element.getAttribute('src') || '')) { element.remove(); continue }
       element.setAttribute('controls', ''); element.setAttribute('preload', 'metadata'); element.setAttribute('playsinline', '')
     }
     if (element.tagName === 'IMG') {
       const src = element.getAttribute('src') || ''
-      if (!media.test(src) && !(grayPublication && grayMedia.test(src))) element.remove()
+      if (!isPreviewMedia(src) && !(grayPublication && grayMedia.test(src))) element.remove()
     }
   }
   return fragment

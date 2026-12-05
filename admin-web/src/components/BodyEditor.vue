@@ -5,6 +5,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { EditorContent, useEditor, Node as TiptapNode, mergeAttributes } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
+import { TextSelection } from '@tiptap/pm/state'
 import { caseTemplate } from '../caseTemplate'
 import { api, type MediaView } from '../api'
 import { attachmentCount, attachmentLimitMessage, loadArticleContent, singleAttachment } from '../singleAttachment'
@@ -22,6 +23,46 @@ async function insertCase() { const instance = editor.value, key = props.resetKe
 onMounted(emitPreview)
 onBeforeUnmount(clearPreview)
 const changed = ref(false), uploading = ref(false), linking = ref(false), attachments = ref(0)
+const failedImage = ref<HTMLImageElement | null>(null)
+let uploadedImage: { path: string; file: File; objectUrl?: string } | undefined
+const localDisplays = new Set<HTMLImageElement>()
+const usingLocalImage = ref(false)
+function clearLocalDisplays() {
+  for (const img of localDisplays) img.removeAttribute('srcset')
+  localDisplays.clear()
+  usingLocalImage.value = false
+}
+function forgetImage() {
+  clearLocalDisplays()
+  if (uploadedImage?.objectUrl) URL.revokeObjectURL(uploadedImage.objectUrl)
+  uploadedImage = undefined
+  failedImage.value = null
+}
+function imageResult(event: Event) {
+  const img = event.target
+  if (!(img instanceof HTMLImageElement)) return
+  if (event.type === 'load') {
+    if (failedImage.value === img && !localDisplays.has(img)) failedImage.value = null
+    return
+  }
+  failedImage.value = img
+  if (!uploadedImage || img.getAttribute('src') !== uploadedImage.path || img.srcset || !URL.createObjectURL) return
+  // srcset 只供浏览器临时显示。编辑器保存的 src 始终指向服务器已接受的附件。
+  uploadedImage.objectUrl ??= URL.createObjectURL(uploadedImage.file)
+  for (const previous of localDisplays) if (!previous.isConnected) localDisplays.delete(previous)
+  localDisplays.add(img)
+  img.srcset = uploadedImage.objectUrl
+  usingLocalImage.value = true
+}
+function retryImage() {
+  const img = failedImage.value, src = img?.getAttribute('src')
+  clearLocalDisplays()
+  if (img?.isConnected && src) img.setAttribute('src', src)
+  else failedImage.value = null
+}
+watch(() => [props.modelValue, props.resetKey], forgetImage)
+watch(attachments, count => { if (!count) forgetImage() })
+onBeforeUnmount(forgetImage)
 const uploadReason = computed(() => props.disabled ? props.disabledReason || '当前正文不可编辑，请先进入草稿编辑态' : uploading.value ? '附件正在上传校验，请稍候' : attachments.value ? attachmentLimitMessage : '')
 const Video = TiptapNode.create({
   name: 'video', group: 'block', atom: true, draggable: true,
@@ -39,17 +80,22 @@ const editor = useEditor({
 watch(editor, instance => { attachments.value = instance ? attachmentCount(instance.state.doc) : 0 }, { flush: 'sync' })
 watch(() => [props.modelValue, props.resetKey] as const, ([value]) => { clearPreview(); editor.value?.chain().setMeta(loadArticleContent, true).setContent(value, { emitUpdate: false }).run(); attachments.value = editor.value ? attachmentCount(editor.value.state.doc) : 0; changed.value = false; lastLength = value.length; emit('preview', value); emit('cursor-section', -1) })
 // Serialize once when saving; typing must not rerender the parent article list.
-defineExpose({ getContent: () => editor.value?.getHTML() ?? props.modelValue, hasChanges: () => changed.value, isUploading: () => uploading.value, focusSection, insertCase })
+defineExpose({ getContent: () => editor.value?.getHTML() ?? props.modelValue, hasChanges: () => changed.value, isUploading: () => uploading.value, focusSection, insertCase, imageResult })
 watch(() => props.disabled, value => editor.value?.setEditable(!value, false))
 
 async function link() {
   const instance = editor.value, key = props.resetKey
   if (!instance || props.disabled || linking.value) return
-  const selection = { from: instance.state.selection.from, to: instance.state.selection.to }, selectedDocument = instance.state.doc
+  const { selection, doc: selectedDocument } = instance.state
+  if (!(selection instanceof TextSelection) || !selection.$from.parent.inlineContent || !selection.$to.parent.inlineContent) {
+    emit('error', '请先把光标放在正文文字中，或选中要添加链接的文字')
+    return
+  }
+  const originalHref = instance.getAttributes('link').href || ''
   linking.value = true
   try {
     const { value } = await ElMessageBox.prompt('请输入HTTPS链接；留空可移除当前链接', '编辑链接', {
-      inputValue: instance.getAttributes('link').href || '', inputPlaceholder: 'https://',
+      inputValue: originalHref, inputPlaceholder: 'https://',
       confirmButtonText: '确定', cancelButtonText: '取消', closeOnClickModal: false,
       inputValidator: value => {
         if (!value.trim()) return true
@@ -59,8 +105,11 @@ async function link() {
     })
     if (props.disabled || instance.isDestroyed || editor.value !== instance || props.resetKey !== key || instance.state.doc !== selectedDocument) return
     const chain = instance.chain().focus().setTextSelection(selection).extendMarkRange('link'), href = value.trim()
-    if (href) chain.setLink({ href: new URL(href).href }).run()
-    else chain.unsetLink().run()
+    if (!href) chain.unsetLink().run()
+    else if (selection.empty && !originalHref) {
+      const url = new URL(href).href
+      chain.insertContent({ type: 'text', text: url, marks: [{ type: 'link', attrs: { href: url } }] }).run()
+    } else chain.setLink({ href: new URL(href).href }).run()
   } catch (error) {
     if (error !== 'cancel' && error !== 'close') emit('error', error instanceof Error ? error.message : '链接编辑失败')
   } finally { linking.value = false }
@@ -83,7 +132,11 @@ async function upload(event: Event, kind: 'image' | 'video' = 'image') {
     // 上传期间用户仍可编辑；返回后再次检查，不能覆盖或追加到后来粘贴的附件上。
     if (attachmentCount(instance.state.doc)) { emit('error', attachmentLimitMessage); return }
     if (video) instance.chain().focus().insertContent({ type: 'video', attrs: { src: item.previewUrl } }).run()
-    else instance.chain().focus().setImage({ src: item.previewUrl }).run()
+    else {
+      forgetImage()
+      uploadedImage = { path: item.previewUrl, file }
+      instance.chain().focus().setImage({ src: item.previewUrl }).run()
+    }
   }
   catch (error) { emit('error', (error as Error).message) }
   finally { element.value = ''; uploading.value = false }
@@ -106,7 +159,8 @@ async function upload(event: Event, kind: 'image' | 'video' = 'image') {
       <DisabledHint help="正文最多一个附件；MP4：H.264视频、可选AAC音频，50MiB以内、最长30分钟" :reason="uploadReason"><label class="upload-label" :class="{ 'is-disabled': !!uploadReason }">{{ uploading ? '上传校验中…' : '上传视频' }}<input aria-label="上传正文视频" type="file" accept="video/mp4,.mp4" :disabled="!!uploadReason" @change="upload($event, 'video')"></label></DisabledHint>
     </div>
     <p class="attachment-hint" role="status" aria-live="polite">{{ attachments > 1 ? '历史正文含多个附件，请删减至一个后保存、发布或发送；不会自动删除' : attachments ? '已添加一个附件；如需更换，请先选中并删除已有图片或视频' : '最多一个附件：图片或视频二选一；不上传则仅发送文本' }}</p>
-    <EditorContent :editor="editor" class="editor-document" />
+    <p v-if="failedImage || usingLocalImage" role="alert" class="attachment-hint">{{ usingLocalImage ? '服务器图片未能加载，当前使用本次选择的本机图片预览。' : '图片未能加载，请核对登录会话。' }}<el-button text @click="retryImage">重新加载图片</el-button></p>
+    <EditorContent :editor="editor" class="editor-document" @error.capture="imageResult" @load.capture="imageResult" />
   </section>
 </template>
 

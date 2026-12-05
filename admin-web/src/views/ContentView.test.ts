@@ -21,14 +21,39 @@ vi.mock('../components/preview/PreviewPane.vue', async () => { const { defineCom
 vi.mock('../components/ManualYiyiSend.vue', async () => { const { defineComponent, h } = await import('vue'); return { default: defineComponent({ setup(_, { expose }) { expose({ show: sendShowMock }); return () => h('div', { 'data-manual-send': '' }) } }) } })
 vi.mock('../components/content/ArticleLinks.vue', async () => { const { defineComponent, h } = await import('vue'); return { default: defineComponent({ setup(_, { expose }) { expose({ save: async (article: unknown) => article }); return () => h('div', { 'data-article-links': '' }) } }) } })
 import ContentView from './ContentView.vue'
+const refreshSession = vi.fn()
 const draft = { id: 'article-a', title: '检查电器线路', summary: '下班巡查', content: '<p>原始正文</p>', kind: 'news', revision: 1, publishedRevision: null, publishedAt: null, publicationBatch: '', publicationVersion: 1, publicationReason: '', status: 'draft' }
 let host: HTMLDivElement, app: ReturnType<typeof createApp>
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); await nextTick() }
 function button(label: string) { const found = [...host.querySelectorAll('button')].find(item => item.getAttribute('aria-label') === label || item.textContent?.trim() === label); if (!found) throw new Error('Button missing: ' + label); return found }
-async function mount(permissions = ['fire.content.edit','fire.content.publish']) { host = document.createElement('div'); document.body.append(host); app = createApp(ContentView, { permissions }); app.mount(host); await flush(); ([...host.querySelectorAll('button')].find(item => item.textContent?.startsWith('内容列表')) as HTMLButtonElement).click(); await flush() }
+async function mount(permissions = ['fire.content.edit','fire.content.publish']) { host = document.createElement('div'); document.body.append(host); app = createApp(ContentView, { permissions, refreshSession }); app.mount(host); await flush(); ([...host.querySelectorAll('button')].find(item => item.textContent?.startsWith('内容列表')) as HTMLButtonElement).click(); await flush() }
 beforeEach(() => { vi.stubGlobal('innerWidth', 1920); vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1888); vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} }); apiMock.mockReset(); sendShowMock.mockReset(); apiMock.mockImplementation(async (path: string, options?: RequestInit) => path.split('?')[0] === '/articles' && !options ? { items: [draft, { ...draft, id: 'article-b', title: '检查消防通道' }] } : { ...draft, revision: 2 }) })
 afterEach(() => { app?.unmount(); host?.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers() })
 describe('content workflow preserves business operations', () => {
+  it('offers login recovery when a gateway wraps the login error in HTTP 200', async () => {
+    await mount(); (host.querySelector('.article-item') as HTMLButtonElement).click(); await flush()
+    apiMock.mockRejectedValueOnce(Object.assign(new Error('请登录'), {status:200,errorKey:'login_required'}))
+    button('保存草稿').click(); await flush()
+    expect(host.textContent).toContain('新标签页')
+  })
+  it('keeps draft edits on 401 and verifies the session before the user retries', async () => {
+    await mount(); (host.querySelector('.article-item') as HTMLButtonElement).click(); await flush()
+    const title = host.querySelector('[aria-label="文章标题"]') as HTMLTextAreaElement
+    title.value = '保留未保存标题'; title.dispatchEvent(new Event('input', { bubbles: true })); await flush()
+    apiMock.mockRejectedValueOnce(Object.assign(new Error('Unauthorized'), { status: 401 }))
+    button('保存草稿').click(); await flush()
+    expect(host.textContent).toContain('新标签页')
+    expect(title.value).toBe('保留未保存标题')
+    refreshSession.mockRejectedValueOnce(new Error('当前登录账号或单位已改变'))
+    button('保存草稿').click(); await flush()
+    expect(host.textContent).toContain('当前登录账号或单位已改变')
+    expect(apiMock.mock.calls.filter(([, options]) => options?.method === 'PUT')).toHaveLength(1)
+    refreshSession.mockResolvedValueOnce(undefined)
+    button('保存草稿').click(); await flush()
+    const writes = apiMock.mock.calls.filter(([, options]) => options?.method === 'PUT')
+    expect(writes).toHaveLength(2)
+    expect(JSON.parse(writes[1]![1].body).title).toBe('保留未保存标题')
+  })
   it('keeps save method, route, revision and payload unchanged', async () => { await mount(); const row = host.querySelector('.article-item') as HTMLButtonElement; row.click(); await flush(); button('保存草稿').click(); await flush(); const call = apiMock.mock.calls.find(([,options]) => options?.method === 'PUT'); expect(call?.[0]).toBe('/articles/article-a'); expect(JSON.parse(call?.[1].body)).toEqual({ title: draft.title, summary: draft.summary, content: draft.content, kind: 'news', revision: 1, publicationVersion: 1 }) })
   it('uses live preview without manual preview or implicit backend requests', async () => { await mount(); (host.querySelector('.article-item') as HTMLButtonElement).click(); await flush(); expect(host.querySelector('[data-preview-state]')?.textContent).toContain('原始正文'); expect([...host.querySelectorAll('button')].some(item => ['预览','保存并预览'].includes(item.textContent?.trim() || ''))).toBe(false); const input=host.querySelector('[aria-label="文章标题"]') as HTMLTextAreaElement; input.value='实时编辑的新标题'; input.dispatchEvent(new Event('input',{bubbles:true})); await flush(); expect(apiMock.mock.calls.some(([,options]) => !!options?.method)).toBe(false) })
   it('does not send requests when a new article has no title', async () => { await mount(); button('新建消防资讯').click(); await flush(); button('保存草稿').click(); await flush(); expect(apiMock.mock.calls.some(([,options]) => !!options?.method)).toBe(false) })

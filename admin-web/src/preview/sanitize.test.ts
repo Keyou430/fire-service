@@ -1,6 +1,16 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 import { sanitizePreview } from './sanitize'
+it('keeps a same-origin published file grant but excludes lookalike URLs', () => {
+  const path = '/api/fire/files/' + 'a'.repeat(43)
+  const valid = location.origin + path
+  for (const tag of ['img', 'video']) {
+    for (const src of [valid, 'https://outside.test' + path, valid + '?extra=1', valid + '/other']) {
+      const node = clean(`<${tag} src="${src}"></${tag}>`).querySelector(tag)
+      expect(node?.getAttribute('src') ?? null).toBe(src === valid ? valid : null)
+    }
+  }
+})
 function clean(html: string, grayPublication = false) { const wrapper = document.createElement('div'); wrapper.append(sanitizePreview(html, grayPublication)); return wrapper }
 describe('preview HTML trust boundary', () => {
   it('strips executable elements, event attributes, styles, classes and foreign namespaces', () => {

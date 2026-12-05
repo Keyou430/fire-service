@@ -43,6 +43,22 @@ def test_permissions_and_csrf_are_enforced(app, client, article):
     assert client.post("/api/fire/admin/v1/articles", json={"title": "a", "content": "b"}).status_code == 403
 
 
+def test_draft_save_and_inline_image_require_a_browser_session(client, article):
+    from test_media import png
+    base = "/api/fire/admin/v1"
+    image = client.post(base + "/article-media", files={"file": ("one.png", png(), "image/png")}).json()["data"]
+    client.cookies.clear()
+    payload = {"title": "标题", "content": "<p>正文</p>", "revision": article["revision"],
+               "publicationVersion": article["publicationVersion"]}
+    save = client.put(base + "/articles/" + article["id"], json=payload)
+    preview = client.get(image["previewUrl"])
+    for response in (save, preview):
+        assert response.status_code == 401 and response.json()["errorKey"] == "login_required"
+    client.cookies.set("fire_session", "test-session")
+    assert client.get(image["previewUrl"]).headers["content-type"] == "image/png"
+    assert client.put(base + "/articles/" + article["id"], json=payload).status_code == 200
+
+
 def test_cross_organization_access_rejected(app, client, article):
     from sqlalchemy import update
     from app.models import Article

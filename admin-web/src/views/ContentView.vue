@@ -16,7 +16,8 @@ import ManualYiyiSend from '../components/ManualYiyiSend.vue'
 import { api, json, type Article, type ArticlePage, type ArticleInput } from '../api'
 import { editorImages, dateText, minuteInShanghai } from '../schedule'
 const publicationLabels = { draft: '草稿', scheduled: '待发布', published: '已发布' }
-const props = defineProps<{ permissions: string[]; initialArticleId?: string }>()
+const props = defineProps<{ permissions: string[]; initialArticleId?: string; refreshSession: () => Promise<void> }>()
+const needsLogin = ref(false)
 const articleLinks = ref<InstanceType<typeof ArticleLinks>>(), linkageDirty = ref(false)
 const editorGeneration = ref(0), bodyEditor = ref<InstanceType<typeof BodyEditor>>()
 const items = shallowRef<Article[]>([]), current = shallowRef<Article | null>(null), busy = ref(false), preview = ref('')
@@ -127,8 +128,32 @@ async function save(): Promise<Article | null> {
   if (bodyEditor.value?.isUploading()) { ElMessage.warning('请等待媒体上传完成'); return null }
   if (!form.value.title.trim()) { ElMessage.warning('请填写标题'); return null }
   busy.value = true
-  try { let item = await api<Article>(current.value ? '/articles/' + current.value.id : '/articles', json(current.value ? 'PUT' : 'POST', { ...form.value, content: bodyEditor.value?.getContent() ?? form.value.content, ...(current.value ? { revision: current.value.revision, publicationVersion: current.value.publicationVersion } : {}) })); current.value = item; item = await articleLinks.value?.save(item) ?? item; select(item); await load(); ElMessage.success('草稿已保存'); return item }
-  catch (error) { actionFailure.value = (error as Error).message; ElMessage.error((error as Error).message); return null } finally { busy.value = false }
+  try {
+    if (needsLogin.value) {
+      await props.refreshSession()
+      needsLogin.value = false
+    }
+    const existing = current.value
+    const item = await api<Article>(existing ? '/articles/' + existing.id : '/articles', json(existing ? 'PUT' : 'POST', {
+      ...form.value, content: bodyEditor.value?.getContent() ?? form.value.content,
+      ...(existing ? { revision: existing.revision, publicationVersion: existing.publicationVersion } : {}),
+    }))
+    current.value = item
+    const saved = await articleLinks.value?.save(item) ?? item
+    select(saved); await load(); ElMessage.success('草稿已保存')
+    return saved
+  } catch (error) {
+    let message = (error as Error).message
+    const failure = error as { status?: number; errorKey?: string }
+    if (failure.status === 401 || failure.errorKey === 'login_required') {
+      needsLogin.value = true
+      message = '登录会话未被接受。请保留本页，在新标签页从原入口登录同一账号和单位，再点保存草稿。' + message
+    } else if (failure.errorKey === 'invalid_response') {
+      message += '。保存结果尚未确认，请先刷新内容列表核对文章和修订号，再决定是否重试。'
+    }
+    actionFailure.value = message; ElMessage.error(message)
+    return null
+  } finally { busy.value = false }
 }
 async function showPreview() {
   if (isVerifying.value || busy.value) return
@@ -195,7 +220,7 @@ defineExpose({ canLeave })
               </div>
             </section>
           </template>
-          <template #end><PreviewPane :title="form.title" :summary="form.summary" :kind="form.kind" :html="displayedHtml" :published-at="current?.publishedAt" :verify-state="verifyState" :revision="verifiedRevision" :error="verifyError" :cursor-section="cursorSection"><template #actions><el-button text @click="toggleFocus">{{ narrowEditor ? '返回编辑' : '专注编辑' }}</el-button><el-button v-if="!narrowEditor" text @click="togglePreview">{{ splitMode === 'end-only' ? '退出全屏' : '预览全屏' }}</el-button></template></PreviewPane></template>
+          <template #end><PreviewPane @error.capture="bodyEditor?.imageResult($event)" @load.capture="bodyEditor?.imageResult($event)" :title="form.title" :summary="form.summary" :kind="form.kind" :html="displayedHtml" :published-at="current?.publishedAt" :verify-state="verifyState" :revision="verifiedRevision" :error="verifyError" :cursor-section="cursorSection"><template #actions><el-button text @click="toggleFocus">{{ narrowEditor ? '返回编辑' : '专注编辑' }}</el-button><el-button v-if="!narrowEditor" text @click="togglePreview">{{ splitMode === 'end-only' ? '退出全屏' : '预览全屏' }}</el-button></template></PreviewPane></template>
         </SplitPane>
       </div>
     </div>

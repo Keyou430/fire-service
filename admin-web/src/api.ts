@@ -29,18 +29,35 @@ export function setCsrf(value: string) { csrf = value }
 
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers)
+  if (!headers.has('Accept')) headers.set('Accept', 'application/json')
   if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json')
   if (options.method && options.method !== 'GET') headers.set('X-CSRF-Token', csrf)
   let response: Response
   try { response = await fetch('/api/fire/admin/v1' + path, { ...options, headers, credentials: 'same-origin' }) }
   catch { throw new ApiError('网络连接失败，请检查网络或服务是否启动', 0) }
-  const payload = await response.json().catch(() => null)
-  const result = payload && typeof payload === 'object' ? payload : { msg: '服务返回格式异常' }
+  const headerId = response.headers.get('X-Request-Id') || ''
+  const formatError = (reason: string) => new ApiError(
+    `消防接口返回${reason}（HTTP ${response.status}）`, response.status,
+    /^[a-f0-9]{32}$/i.test(headerId) ? headerId : '', 'invalid_response')
+  let raw: string
+  try { raw = await response.text() } catch { throw formatError('的内容读取中断') }
+  if (!raw.trim()) throw formatError('空响应')
+  let result
+  try { result = JSON.parse(raw) } catch {
+    if (response.headers.get('Content-Type')?.includes('text/html') || /^\s*(?:<!doctype html|<html\b)/i.test(raw)) {
+      throw formatError('了 HTML 页面，请核对登录跳转和 /api/fire/ 的代理配置')
+    }
+    throw formatError('的内容不是有效 JSON')
+  }
+  if (!result || typeof result !== 'object' || Array.isArray(result) || typeof result.code !== 'number') {
+    throw formatError('的 JSON 缺少有效的 code 字段')
+  }
   if (!response.ok || result.code !== 200) {
-    const id = response.headers.get('X-Request-Id') || result.requestId || ''
+    const id = headerId || result.requestId || ''
     throw new ApiError(result.msg || '请求失败，请稍后重试', response.status,
       /^[a-f0-9]{32}$/i.test(id) ? id : '', typeof result.errorKey === 'string' ? result.errorKey : '', result.diagnostic)
   }
+  if (!('data' in result)) throw formatError('的成功响应缺少 data 字段')
   return result.data as T
 }
 

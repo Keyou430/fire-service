@@ -29,6 +29,24 @@ describe('localized editor preview scheduling', () => {
 })
 
 describe('link editing dialog', () => {
+  it('asks for a text cursor when a list paragraph is selected as a whole node', async () => {
+    const editor = await mount('<ul><li><p>列表文字</p></li></ul>')
+    const instance = (host.querySelector('.tiptap') as HTMLElement & { editor: Editor }).editor
+    instance.commands.setNodeSelection(2)
+    const original = editor.getContent()
+    await clickLink()
+    expect(messageBoxes.prompt).not.toHaveBeenCalled()
+    expect(errors.at(-1)).toContain('文字')
+    expect(editor.getContent()).toBe(original)
+  })
+  it('inserts a visible link when the cursor has no selected text', async () => {
+    const href = 'https://example.test/read'
+    messageBoxes.prompt.mockResolvedValue({ value: href })
+    const editor = await mount(); await clickLink()
+    const result = document.createElement('div'); result.innerHTML = editor.getContent()
+    expect(result.querySelector('a')?.getAttribute('href')).toBe(href)
+    expect(result.querySelector('a')?.textContent).toBe(href)
+  })
   it('uses the application prompt and prevents a second dialog while it is open', async () => {
     const nativePrompt = vi.spyOn(window, 'prompt')
     let cancel!: (reason: string) => void
@@ -124,6 +142,37 @@ describe('single image or video attachment', () => {
     expect(editor.getContent().match(/<img/g)).toHaveLength(1)
     expect(input('图片').disabled).toBe(true); expect(input('视频').disabled).toBe(true)
     expect(host.textContent).toContain('如需更换，请先选中并删除')
+  })
+  it('retries the failed image in place without modifying the saved attachment or uploading twice', async () => {
+    mediaApi.mockResolvedValue(uploaded)
+    const editor = await mount('<p>现场</p>'); await select('图片', [imageFile()])
+    const img = host.querySelector<HTMLImageElement>('.tiptap img')!, saved = editor.getContent()
+    img.dispatchEvent(new Event('error')); await nextTick()
+    const retry = [...host.querySelectorAll('button')].find(button => button.textContent?.trim() === '重新加载图片')
+    expect(retry).toBeDefined()
+    const set = vi.spyOn(img, 'setAttribute')
+    retry!.click()
+    expect(set).toHaveBeenCalledWith('src', uploaded.previewUrl)
+    img.dispatchEvent(new Event('load')); await nextTick()
+    expect(host.textContent).not.toContain('重新加载图片')
+    expect(editor.getContent()).toBe(saved); expect(mediaApi).toHaveBeenCalledTimes(1)
+  })
+  it('uses the selected file only for display after a read failure and releases it on article change', async () => {
+    const create = vi.fn(() => 'blob:local-preview'), revoke = vi.fn()
+    vi.stubGlobal('URL', class extends URL { static createObjectURL = create; static revokeObjectURL = revoke })
+    mediaApi.mockResolvedValue(uploaded)
+    const file = imageFile(), editor = await mount(); await select('图片', [file])
+    const img = host.querySelector<HTMLImageElement>('.tiptap img')!
+    expect(create).not.toHaveBeenCalled()
+    img.dispatchEvent(new Event('error')); await nextTick()
+    expect(create).toHaveBeenCalledWith(file)
+    expect(img.srcset).toBe('blob:local-preview')
+    expect(editor.getContent()).toContain(uploaded.previewUrl)
+    expect(editor.getContent()).not.toContain('blob:')
+    img.dispatchEvent(new Event('error')); await nextTick()
+    expect(create).toHaveBeenCalledTimes(1)
+    editorState.modelValue = '<p>下一篇</p>'; editorState.resetKey++; await nextTick()
+    expect(revoke).toHaveBeenCalledWith('blob:local-preview')
   })
   it.each([['图片', image], ['视频', video]])('locks both entries for an existing %s and rejects a forged change event', async (_kind, html) => {
     const editor = await mount('<p>已存正文</p>' + html), original = editor.getContent()

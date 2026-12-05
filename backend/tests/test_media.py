@@ -9,6 +9,33 @@ def png():
     return stream.getvalue()
 
 
+def test_editor_saves_uploaded_image_and_publisher_can_review_current_attachment(app, client):
+    base = "/api/fire/admin/v1"
+    app.state.test_identity.permissions = {"fire.content.edit"}
+    media = client.post(base + "/article-media", files={"file": ("a.png", png(), "image/png")}).json()["data"]
+    preview = media["previewUrl"]
+    assert client.get(preview).headers["content-type"] == "image/png"
+    draft = client.post(base + "/articles", json={"title": "图文", "content": "<p>初稿</p>"}).json()["data"]
+    path = base + "/articles/" + draft["id"]
+    payload = {"title": "图文", "content": f'<img src="{preview}">', "revision": draft["revision"],
+               "publicationVersion": draft["publicationVersion"]}
+    app.state.test_identity.permissions = {"fire.content.publish"}
+    assert client.get(preview).status_code == 403  # 未引用的上传文件不可审阅。
+    assert client.put(path, json=payload).status_code == 403
+    app.state.test_identity.permissions = {"fire.content.edit"}
+    saved = client.put(path, json=payload).json()["data"]
+    assert "/api/fire/media/" + media["id"] in saved["content"]
+    app.state.test_identity.permissions = {"fire.content.publish"}
+    assert client.get(preview).headers["content-type"] == "image/png"
+    app.state.test_identity.permissions = {"fire.content.send"}
+    assert client.get(preview).status_code == 403
+    app.state.test_identity.permissions = {"fire.content.edit"}
+    assert client.put(path, json={**payload, "content": "<p>已移除图片</p>", "revision": saved["revision"],
+                                  "publicationVersion": saved["publicationVersion"]}).status_code == 200
+    app.state.test_identity.permissions = {"fire.content.publish"}
+    assert client.get(preview).status_code == 403
+
+
 def test_floor_versions_history_and_current_access(client):
     path = "/api/fire/admin/v1/floor-maps/28F"
     assert client.get("/api/fire/v1/floors/28F/map").json()["data"] is None
