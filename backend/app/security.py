@@ -4,6 +4,12 @@ from .errors import DomainError
 
 
 def current_identity(request: Request):
+    from .employee_reader import PREFIX, read_identity
+    authorization = request.headers.get("Authorization", "")
+    if authorization.startswith("Bearer " + PREFIX):
+        if request.method != "GET" or not request.url.path.startswith("/api/fire/v1/"):
+            raise DomainError(403, "permission_denied", "消防阅读会话仅可读取员工内容")
+        return read_identity(request, authorization[7:])
     token = request.cookies.get("fire_session")
     if not token:
         authorization = request.headers.get("Authorization", "")

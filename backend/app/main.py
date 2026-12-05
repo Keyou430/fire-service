@@ -15,6 +15,7 @@ from .db import connect
 from .errors import DomainError
 from .integrations import configured_providers, IntegrationUnavailable
 from .api_content import router as content_router
+from .employee_reader import router as employee_reader_router
 from .api_media import router as media_router
 from .api_operations import router as operations_router
 from .api_weather import router as weather_router
@@ -132,6 +133,7 @@ def create_app(settings=None, providers=None):
         raise IntegrationUnavailable("identity")
 
     application.include_router(content_router)
+    application.include_router(employee_reader_router)
     application.include_router(manual_yiyi_router)
     application.include_router(media_router)
     application.include_router(operations_router)
