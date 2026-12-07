@@ -1,6 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from './api'
-afterEach(() => vi.unstubAllGlobals())
+beforeEach(() => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.stubGlobal('location', new URL('https://grayscale.wygzc.cn/admin/'))
+})
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 describe('safe API error references', () => {
   it('identifies the reported block page and correlates each draft write without exposing inputs', async () => {
     const body = '<html>您的请求带有不合法参数，已被网站管理员设置拦截！ private-page</html>'
@@ -64,6 +68,76 @@ describe('safe API error references', () => {
   it('rejects malformed request references', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({code:403,msg:'无权限',requestId:'secret-token'}), {status:403})))
     await expect(api('/session')).rejects.toMatchObject({requestId:'',message:'无权限'})
+  })
+})
+
+describe('draft failure endpoint diagnostics', () => {
+  it('prints the requested and final response endpoints for a block page without leaking inputs', async () => {
+    const response = new Response('<html>已被网站管理员设置拦截 private-response</html>', {
+      headers: { 'Content-Type': 'text/html;Charset=utf-8' },
+    })
+    Object.defineProperty(response, 'url', { value: 'https://private-user:private-password@grayscale.wygzc.cn/api/fire/admin/v1/articles?ticket=private-response-ticket#private-fragment' })
+    const fetcher = vi.fn().mockResolvedValue(response)
+    vi.stubGlobal('fetch', fetcher)
+
+    await expect(api('/articles?ticket=private-request-ticket', {
+      method: 'POST', body: '{"content":"private-body"}', headers: { Authorization: 'Bearer private-token' },
+    })).rejects.toMatchObject({ errorKey: 'request_blocked' })
+
+    const clientRequestId = new Headers(fetcher.mock.calls[0]![1].headers).get('X-Client-Request-Id')
+    expect(console.error).toHaveBeenCalledExactlyOnceWith('[fire-api]', {
+      event: 'draft.request.failed', startedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/),
+      method: 'POST', requestUrl: 'https://grayscale.wygzc.cn/api/fire/admin/v1/articles',
+      responseUrl: 'https://grayscale.wygzc.cn/api/fire/admin/v1/articles', redirected: false,
+      status: 200, contentType: 'text/html;Charset=utf-8', clientRequestId, requestId: '', errorKey: 'request_blocked',
+    })
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain('private-')
+  })
+
+  it('keeps a failed update endpoint and server correlation when the response redirects', async () => {
+    const response = new Response('<html>private-login-page</html>', {
+      headers: { 'Content-Type': 'text/html', 'X-Request-Id': 'a'.repeat(32) },
+    })
+    Object.defineProperties(response, {
+      url: { value: 'https://grayscale.wygzc.cn/auth/shuguan/start?ticket=private-ticket' },
+      redirected: { value: true },
+    })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
+    await expect(api('/articles/' + 'b'.repeat(32), { method: 'PUT' })).rejects.toMatchObject({ errorKey: 'invalid_response' })
+    expect(console.error).toHaveBeenCalledExactlyOnceWith('[fire-api]', expect.objectContaining({
+      method: 'PUT', requestUrl: 'https://grayscale.wygzc.cn/api/fire/admin/v1/articles/' + 'b'.repeat(32),
+      responseUrl: 'https://grayscale.wygzc.cn/auth/shuguan/start', redirected: true, requestId: 'a'.repeat(32),
+    }))
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain('private-')
+  })
+
+  it('prints the endpoint when a network failure has no server response', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('private-network-error')))
+    await expect(api('/articles', { method: 'POST' })).rejects.toMatchObject({ status: 0 })
+    expect(console.error).toHaveBeenCalledExactlyOnceWith('[fire-api]', expect.objectContaining({
+      requestUrl: 'https://grayscale.wygzc.cn/api/fire/admin/v1/articles', responseUrl: '', redirected: false,
+      status: 0, contentType: '', requestId: '', errorKey: 'network_error',
+    }))
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain('private-')
+  })
+
+  it('prints valid business failures without logging their response messages', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ code: 409, msg: 'private-business-message', errorKey: 'conflict' }, {
+      status: 409, headers: { 'X-Request-Id': 'c'.repeat(32) },
+    })))
+    await expect(api('/articles', { method: 'POST' })).rejects.toMatchObject({ status: 409, errorKey: 'conflict' })
+    expect(console.error).toHaveBeenCalledExactlyOnceWith('[fire-api]', expect.objectContaining({
+      status: 409, requestId: 'c'.repeat(32), errorKey: 'conflict',
+    }))
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain('private-')
+  })
+
+  it('does not log successful draft writes or unrelated API failures', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ code: 200, data: { id: 'saved' } }))
+      .mockResolvedValueOnce(Response.json({ code: 401, msg: '请登录', errorKey: 'login_required' }, { status: 401 })))
+    await expect(api('/articles', { method: 'POST' })).resolves.toEqual({ id: 'saved' })
+    await expect(api('/session')).rejects.toMatchObject({ status: 401 })
+    expect(console.error).not.toHaveBeenCalled()
   })
 })
 

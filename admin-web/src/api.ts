@@ -37,6 +37,14 @@ function draftWriteRoute(method: string, path: string): string {
   return ''
 }
 
+function diagnosticUrl(value: string): string {
+  if (!value) return ''
+  try {
+    const url = new URL(value, globalThis.location?.origin)
+    return url.origin + url.pathname
+  } catch { return '' }
+}
+
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers)
   if (!headers.has('Accept')) headers.set('Accept', 'application/json')
@@ -44,20 +52,36 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   if (options.method && options.method !== 'GET') headers.set('X-CSRF-Token', csrf)
   const method = (options.method || 'GET').toUpperCase()
   const route = draftWriteRoute(method, path)
+  const startedAt = new Date().toISOString()
+  const requestUrl = '/api/fire/admin/v1' + path
+  let clientRequestId = ''
   let reference = ''
   if (route) {
     // 上游可能直接返回拦截页，浏览器先生成独立编号，方便与服务端记录核对。
     const id = createOperationId()
+    clientRequestId = id
     headers.set('X-Client-Request-Id', id)
-    reference = '。' + new Date().toISOString() + ' · ' + method + ' /api/fire/admin/v1' + route + ' · 客户端编号 ' + id
+    reference = '。' + startedAt + ' · ' + method + ' /api/fire/admin/v1' + route + ' · 客户端编号 ' + id
   }
-  let response: Response
-  try { response = await fetch('/api/fire/admin/v1' + path, { ...options, headers, credentials: 'same-origin' }) }
-  catch { throw new ApiError('网络连接失败，请检查网络或服务是否启动' + reference, 0) }
+  let response: Response | undefined
+  const fail = (error: ApiError): ApiError => {
+    if (route) {
+      // 仅打印草稿失败的协议元数据；URL 去掉凭据、查询串和片段，不输出正文、请求头或响应原文。
+      console.error('[fire-api]', {
+        event: 'draft.request.failed', startedAt, method, requestUrl: diagnosticUrl(requestUrl),
+        responseUrl: diagnosticUrl(response?.url || ''), redirected: response?.redirected || false,
+        status: error.status, contentType: response?.headers.get('Content-Type') || '',
+        clientRequestId, requestId: error.requestId, errorKey: error.errorKey || (error.status === 0 ? 'network_error' : ''),
+      })
+    }
+    return error
+  }
+  try { response = await fetch(requestUrl, { ...options, headers, credentials: 'same-origin' }) }
+  catch { throw fail(new ApiError('网络连接失败，请检查网络或服务是否启动' + reference, 0)) }
   const headerId = response.headers.get('X-Request-Id') || ''
-  const formatError = (reason: string, key = 'invalid_response') => new ApiError(
+  const formatError = (reason: string, key = 'invalid_response') => fail(new ApiError(
     `消防接口返回${reason}（HTTP ${response.status}）` + reference, response.status,
-    /^[a-f0-9]{32}$/i.test(headerId) ? headerId : '', key)
+    /^[a-f0-9]{32}$/i.test(headerId) ? headerId : '', key))
   let raw: string
   try { raw = await response.text() } catch { throw formatError('的内容读取中断') }
   if (!raw.trim()) throw formatError('空响应')
@@ -76,8 +100,8 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   }
   if (!response.ok || result.code !== 200) {
     const id = headerId || result.requestId || ''
-    throw new ApiError(result.msg || '请求失败，请稍后重试', response.status,
-      /^[a-f0-9]{32}$/i.test(id) ? id : '', typeof result.errorKey === 'string' ? result.errorKey : '', result.diagnostic)
+    throw fail(new ApiError(result.msg || '请求失败，请稍后重试', response.status,
+      /^[a-f0-9]{32}$/i.test(id) ? id : '', typeof result.errorKey === 'string' ? result.errorKey : '', result.diagnostic))
   }
   if (!('data' in result)) throw formatError('的成功响应缺少 data 字段')
   return result.data as T
