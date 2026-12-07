@@ -1,0 +1,5 @@
+{
+  "subjectPath": ["CONFIRM_EMPLOYEE_ID_FIELD"],
+  "organizationPath": ["CONFIRM_UNIT_ID_FIELD"],
+  "bindings": []
+}

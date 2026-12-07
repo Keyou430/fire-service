@@ -1,5 +1,6 @@
 """LAN preview permissions, one-use enrollment, expiry and published media only."""
 from dataclasses import replace
+import json
 import re
 from pathlib import Path
 import sys
@@ -30,6 +31,19 @@ def enroll(application):
 
 def test_device_preview_is_not_installed_in_production(client):
     assert client.post('/local-device/session', json={'code': 'a' * 43}).status_code == 404
+
+
+def test_device_preview_keeps_yiyi_disabled_with_valid_service_configuration(app, tmp_path):
+    config = tmp_path / 'yiyi.json'
+    config.write_text(json.dumps({'origin': 'https://upstream.example.invalid',
+        'organization': 'org-a', 'bindings': []}), encoding='utf-8')
+    settings = replace(app.state.settings, public_origin=ORIGIN, yiyi_config_file=str(config),
+                       yiyi_business_token='fixture-service-token')
+    application = create_device_preview(settings, 'org-a')
+    try:
+        assert application.state.providers.manual_yiyi.connected is False
+    finally:
+        application.state.database.dispose()
 
 
 @pytest.mark.parametrize('origin', ['http://127.0.0.1:8767', 'http://0.0.0.0:8767', 'https://fire.example.test', 'http://192.0.2.10:8767/path', 'http://192.0.2.10:8767?x=1'])

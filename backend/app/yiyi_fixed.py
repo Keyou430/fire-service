@@ -71,23 +71,54 @@ class MissingConfiguredYiyi:
     connected = False
     reason = "邑邑接口未配置：需要服务端业务JWT和单位配置；接收人由上游后端配置"
 
+    def __init__(self, config_error="not_initialized"):
+        self.config_error = config_error
+        reasons = {
+            "config_path_missing": "邑邑服务端未设置 FIRE_YIYI_CONFIG_FILE，请在 API 进程中配置单位文件路径",
+            "config_unreadable": "邑邑服务端无法读取单位配置，请核对容器内文件挂载和读取权限",
+            "config_invalid_json": "邑邑服务端单位配置不是有效的 UTF-8 JSON，请维护人员修正",
+            "config_invalid_schema": "邑邑服务端单位配置结构无效，仅允许 origin、organization、bindings 字段",
+            "token_missing": "邑邑服务端未设置 FIRE_YIYI_TOKEN，浏览器登录令牌不会自动转交上游",
+            "token_invalid": "邑邑服务端 FIRE_YIYI_TOKEN 格式无效，请核对凭据注入及多余空白或换行",
+            "origin_invalid": "邑邑上游地址无效，origin 必须是无路径、查询或凭据的 HTTPS 源地址",
+            "bindings_invalid": "邑邑单位或历史绑定无效，请核对 organization、bindings 的格式、版本和单位一致性",
+        }
+        if config_error in reasons:
+            self.reason = reasons[config_error] + "；发送已关闭，接收人仍由上游后端配置"
+
+
+class UninitializedYiyi(MissingConfiguredYiyi):
+    """An omitted adapter inherits server settings; explicit disabled adapters do not."""
+
 
 def configured_yiyi(settings):
     name = settings.yiyi_config_file
     if not name:
-        return MissingConfiguredYiyi()
+        return MissingConfiguredYiyi("config_path_missing")
     try:
-        file = Path(name)
-        value = json.loads(file.read_text(encoding="utf-8-sig"))
-        if set(value) != {"origin", "organization", "bindings"}:
-            raise ValueError("Invalid Yiyi configuration")
-        # JWT 只从进程环境配置读取，私有绑定文件和浏览器请求均不能提供令牌。
-        client = YiyiUpstreamClient(value["origin"], settings.yiyi_business_token)
+        value = json.loads(Path(name).read_text(encoding="utf-8-sig"))
+    except OSError:
+        return MissingConfiguredYiyi("config_unreadable")
+    except (ValueError, UnicodeError):
+        return MissingConfiguredYiyi("config_invalid_json")
+    if not isinstance(value, dict) or set(value) != {"origin", "organization", "bindings"}:
+        return MissingConfiguredYiyi("config_invalid_schema")
+    # JWT 只从进程环境配置读取，私有绑定文件和浏览器请求均不能提供令牌。
+    token = settings.yiyi_business_token
+    if not token:
+        return MissingConfiguredYiyi("token_missing")
+    if not isinstance(token, str) or not token.isascii() or not token.isprintable() or token.strip() != token:
+        return MissingConfiguredYiyi("token_invalid")
+    try:
+        client = YiyiUpstreamClient(value["origin"], token)
+    except ValueError:
+        return MissingConfiguredYiyi("origin_invalid")
+    try:
+        if not isinstance(value["bindings"], list):
+            raise ValueError("Invalid Yiyi bindings")
         return ConfiguredYiyi(client, value["organization"], value["bindings"])
-    except Exception:
-        missing = MissingConfiguredYiyi()
-        missing.reason = "邑邑服务端配置无效，发送已关闭；请维护人员核查私有配置，不向浏览器提供JWT"
-        return missing
+    except (ValueError, TypeError):
+        return MissingConfiguredYiyi("bindings_invalid")
 
 
 def publish_existing(db, settings, identity, local_article_id, content_id, draft_revision, client):

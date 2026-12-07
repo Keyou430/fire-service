@@ -10,6 +10,12 @@ function formatFireDate(value) {
 
 function getFireErrorState(error) {
   const code = error && error.code;
+  if (error && error.errorKey === 'employee_reader_unconfigured') {
+    return { status: 'error', message: '消防员工授权服务尚未配置，请联系维护人员完成配置。' };
+  }
+  if (error && error.errorKey === 'employee_unmapped') {
+    return { status: 'forbidden', message: '当前员工尚未关联消防账号和单位，请联系管理人员。' };
+  }
   if (code === 'FIRE_NOT_CONFIGURED') {
     const messages = {
       fire_origin_missing: '小程序尚未配置消防服务地址，请联系维护人员。',
@@ -50,6 +56,10 @@ function buildDailyFireCard(data) {
 
 function buildFireStateCard(error) {
   const state = getFireErrorState(error);
+  if (error && ['employee_reader_unconfigured', 'employee_unmapped'].includes(error.errorKey)) {
+    return { label: '每日消防资讯', title: error.errorKey === 'employee_reader_unconfigured' ? '消防员工授权尚未配置' : '员工尚未关联消防账号',
+      summary: state.message, date: '', articleId: '' };
+  }
   const titles = {
     pending: '消防服务尚未接入',
     login: '登录后查看消防资讯',

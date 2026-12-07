@@ -58,6 +58,10 @@ def create_app(settings=None, providers=None):
     application = FastAPI(title="白大菜消防独立服务", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
     application.state.settings = settings
     application.state.providers = providers or configured_providers(settings)
+    from .yiyi_fixed import UninitializedYiyi, configured_yiyi
+    # 只注入登录适配器时，仍加载服务端邑邑配置；明确传入的禁用或自定义渠道保持原样。
+    if isinstance(application.state.providers.manual_yiyi, UninitializedYiyi):
+        application.state.providers.manual_yiyi = configured_yiyi(settings)
     application.state.database = connect(settings)
     application.add_middleware(BodyLimit, limit=settings.max_image_bytes + 65536, video_limit=settings.max_video_bytes + 65536)
 

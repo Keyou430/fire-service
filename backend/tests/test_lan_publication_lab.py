@@ -77,6 +77,19 @@ def test_each_browser_gets_an_independent_session(client, application, config):
         assert client.cookies.get(lab.COOKIE) != second.cookies.get(lab.COOKIE)
 
 
+def test_lab_keeps_yiyi_disabled_even_when_host_has_service_credentials(config, tmp_path, monkeypatch):
+    settings = tmp_path / "yiyi.json"
+    settings.write_text(json.dumps({"origin": "https://upstream.example.invalid",
+        "organization": "LAN_PUBLICATION_TEST", "bindings": []}), encoding="utf-8")
+    monkeypatch.setenv("FIRE_YIYI_CONFIG_FILE", str(settings))
+    monkeypatch.setenv("FIRE_YIYI_TOKEN", "fixture-service-token")
+    application = lab.build_lab(config)
+    try:
+        assert application.state.providers.manual_yiyi.connected is False
+    finally:
+        application.state.database.dispose()
+
+
 def test_cross_origin_and_invalid_csrf_cannot_save(client, config):
     login(client, config)
     body = {"title": "测试", "content": "<p>测试正文</p>"}

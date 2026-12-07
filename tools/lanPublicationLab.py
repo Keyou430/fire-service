@@ -25,6 +25,7 @@ from app.db import migrate
 from app.errors import DomainError
 from app.integrations import Identity, Providers
 from app.main import create_app
+from app.yiyi_fixed import MissingConfiguredYiyi
 
 COOKIE = "fire_lan_test_session"
 MODE = "isolated_lan_publication_test"
@@ -121,7 +122,7 @@ def build_lab(config):
     settings = Settings(data_dir=directory, public_origin=config["origin"])
     migrate(settings)
     identity = LabIdentity(config["expires_at"])
-    application = create_app(settings, LabProviders(identity=identity))
+    application = create_app(settings, LabProviders(identity=identity, manual_yiyi=MissingConfiguredYiyi()))
     application.state.lab_identity = identity
     allowed_hosts = {urlsplit(config["origin"]).netloc, f"127.0.0.1:{config['backend_port']}"}
 

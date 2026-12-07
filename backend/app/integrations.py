@@ -56,8 +56,8 @@ class MissingNotifications:
 
 
 def missing_manual_yiyi():
-    from .yiyi_fixed import MissingConfiguredYiyi
-    return MissingConfiguredYiyi()
+    from .yiyi_fixed import UninitializedYiyi
+    return UninitializedYiyi()
 
 
 @dataclass

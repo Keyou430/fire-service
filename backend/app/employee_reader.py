@@ -17,15 +17,34 @@ ISSUER = "fire-bdc-reader-v1"
 PROFILE_URL = "https://grayscale.wygzc.cn/v1/api/hr/query/self"
 
 
+class ReaderConfigurationError(DomainError):
+    def __init__(self, reason):
+        # 具体缺项仅由本机检查命令输出，HTTP 响应不暴露文件路径、密钥或人员映射。
+        super().__init__(503, "employee_reader_unconfigured", "消防员工身份映射尚未配置，请联系维护人员")
+        self.reason = reason
+
+
 def configured():
     key = os.environ.get("FIRE_BDC_READER_SIGNING_KEY", "")
     path = os.environ.get("FIRE_BDC_READER_CONFIG")
+    if len(key.encode()) < 32:
+        raise ReaderConfigurationError("signing_key_missing_or_short")
+    if not path:
+        raise ReaderConfigurationError("config_path_missing")
     try:
-        if not path or len(key.encode()) < 32:
-            raise ValueError()
         config = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except OSError:
+        raise ReaderConfigurationError("config_unreadable") from None
+    except (ValueError, UnicodeError):
+        raise ReaderConfigurationError("config_invalid_json") from None
+    try:
+        if not isinstance(config, dict) or not isinstance(config.get("bindings"), list):
+            raise ValueError()
         for field in ("subjectPath", "organizationPath"):
-            if not isinstance(config[field], list) or not config[field] or not all(isinstance(k, str) and k for k in config[field]):
+            # 字符串表示对象字段，非负整数表示明确指定的数组下标；布尔值不能充当下标。
+            if not isinstance(config[field], list) or not config[field] or not all(
+                (isinstance(k, str) and k) or (type(k) is int and k >= 0) for k in config[field]
+            ):
                 raise ValueError()
         bindings = {}
         for row in config["bindings"]:
@@ -37,14 +56,20 @@ def configured():
                 raise ValueError()
             bindings[pair] = (row["subject"], row["organization"])
         return key, config, bindings
-    except (OSError, KeyError, TypeError, ValueError):
-        raise DomainError(503, "employee_reader_unconfigured", "消防员工身份映射尚未配置，请联系维护人员") from None
+    except (KeyError, TypeError, ValueError):
+        raise ReaderConfigurationError("config_invalid_schema") from None
 
 
 def profile_id(profile, path):
     value = profile
     for key in path:
-        value = value.get(key) if isinstance(value, dict) else None
+        if isinstance(value, dict) and isinstance(key, str):
+            value = value.get(key)
+        elif isinstance(value, list) and type(key) is int and 0 <= key < len(value):
+            # 只读取已配置的位置，不在多个部门中猜测或回退选择有权限的单位。
+            value = value[key]
+        else:
+            value = None
     if type(value) not in (str, int) or not str(value).strip() or len(str(value)) > 128:
         raise DomainError(403, "employee_identity_missing", "员工资料缺少可核验的人员或单位编号")
     return str(value)

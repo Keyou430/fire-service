@@ -8,13 +8,32 @@ from .db import migrate
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["migrate", "openapi", "backup", "backup-full", "verify-backup", "restore-isolated", "copy-article-image"])
+    parser.add_argument("command", choices=["migrate", "openapi", "backup", "backup-full", "verify-backup", "restore-isolated", "copy-article-image", "check-employee-reader", "check-yiyi"])
     parser.add_argument("--article-id")
     parser.add_argument("--output")
     parser.add_argument("--source")
     args = parser.parse_args()
     settings = Settings()
-    if args.command == "migrate":
+    if args.command == "check-yiyi":
+        from .yiyi_fixed import configured_yiyi
+        provider = configured_yiyi(settings)
+        if not provider.connected:
+            print(json.dumps({"configured": False, "errorKey": "yiyi_configuration_invalid", "reason": provider.config_error}))
+            parser.exit(1)
+        # 仅校验本进程的配置和请求头格式，不访问上游、不签发凭据、不触发发送。
+        print(json.dumps({"configured": True, "bindingCount": len(provider.bindings), "scope": "configuration_only"}))
+    elif args.command == "check-employee-reader":
+        from .employee_reader import configured, ReaderConfigurationError
+        try:
+            _, _, bindings = configured()
+            if not bindings:
+                raise ReaderConfigurationError("bindings_empty")
+        except ReaderConfigurationError as error:
+            print(json.dumps({"configured": False, "errorKey": error.key, "reason": error.reason}))
+            parser.exit(1)
+        # 只检查当前进程的配置，不连接数据库、访问员工接口或签发阅读会话。
+        print(json.dumps({"configured": True, "bindingCount": len(bindings), "scope": "configuration_only"}))
+    elif args.command == "migrate":
         migrate(settings)
     elif args.command == "copy-article-image":
         from .db import connect

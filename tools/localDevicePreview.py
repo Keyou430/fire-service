@@ -22,6 +22,7 @@ from app.config import Settings
 from app.errors import DomainError
 from app.integrations import Identity, Providers
 from app.main import create_app
+from app.yiyi_fixed import MissingConfiguredYiyi
 from app.time import now, iso
 
 
@@ -89,7 +90,7 @@ def create_device_preview(settings, organization='local-manual', hours=8):
     if not 0 < hours <= 12 or not organization:
         raise ValueError('Device preview requires a bounded lifetime and organization')
     identity = DevicePreviewIdentity(settings.public_origin, organization, now() + int(hours * 3600))
-    application = create_app(settings, Providers(identity=identity))
+    application = create_app(settings, Providers(identity=identity, manual_yiyi=MissingConfiguredYiyi()))
     application.state.device_preview = identity
     original_lifespan = application.router.lifespan_context
 

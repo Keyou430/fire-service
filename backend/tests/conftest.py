@@ -8,6 +8,7 @@ from app.config import Settings
 from app.db import migrate
 from app.integrations import Identity, IntegrationUnavailable, Providers
 from app.main import create_app
+from app.yiyi_fixed import MissingConfiguredYiyi
 
 
 class TestIdentity:
@@ -36,7 +37,7 @@ def app(tmp_path):
     settings = Settings(data_dir=tmp_path, public_origin="https://fire.example.test")
     migrate(settings)
     identity = TestIdentity()
-    application = create_app(settings, Providers(identity=identity))
+    application = create_app(settings, Providers(identity=identity, manual_yiyi=MissingConfiguredYiyi()))
     application.state.test_identity = identity
     yield application
     application.state.database.dispose()
