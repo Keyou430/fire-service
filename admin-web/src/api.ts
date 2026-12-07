@@ -108,7 +108,9 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
 }
 
 export function json(method: string, body: unknown): RequestInit {
-  return { method, body: JSON.stringify(body) }
+  // 标准 JSON 转义避免入口把富文本标签当作请求语法；后端解析后原样还原，继续执行 HTML 清洗。
+  const serialized = JSON.stringify(body)?.replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026')
+  return { method, body: serialized }
 }
 
 export type WeatherSettings = components['schemas']['WeatherSettingsView']

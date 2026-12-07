@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { api, ApiError } from './api'
+import { api, ApiError, json, setCsrf } from './api'
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.stubGlobal('location', new URL('https://grayscale.wygzc.cn/admin/'))
+  setCsrf('')
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 describe('safe API error references', () => {
@@ -68,6 +69,64 @@ describe('safe API error references', () => {
   it('rejects malformed request references', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({code:403,msg:'无权限',requestId:'secret-token'}), {status:403})))
     await expect(api('/session')).rejects.toMatchObject({requestId:'',message:'无权限'})
+  })
+})
+
+describe('rich text JSON transport', () => {
+  it.each(['POST', 'PUT'])('sends %s image and link drafts through the observed HTML filter without changing their content', async method => {
+    const payload = {
+      title: '消防巡查 👩‍🚒', summary: '1 < 2 & 3 > 2', kind: 'news',
+      content: '<p>中文 &amp; emoji 👩‍🚒<a href="https://example.test/guide?a=1&amp;b=2">指南</a></p><img src="/api/fire/admin/v1/article-media/' + 'a'.repeat(32) + '">',
+      ...(method === 'PUT' ? { revision: 1, publicationVersion: 1 } : {}),
+    }
+    const fetcher = vi.fn(async (_url: string, options: RequestInit) => {
+      const body = String(options.body)
+      if (/<(?:img|a)\s/i.test(body)) return new Response('<html>已被网站管理员设置拦截</html>', { headers: { 'Content-Type': 'text/html' } })
+      return Response.json({ code: 200, data: JSON.parse(body) })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    setCsrf('csrf-test')
+    const options = json(method, payload)
+    options.headers = { 'Idempotency-Key': 'b'.repeat(32) }
+    const path = method === 'POST' ? '/articles' : '/articles/' + 'a'.repeat(32)
+
+    await expect(api(path, options)).resolves.toEqual(payload)
+
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    const [url, sent] = fetcher.mock.calls[0]!
+    expect(url).toBe('/api/fire/admin/v1' + path)
+    expect(sent.method).toBe(method)
+    expect(sent.credentials).toBe('same-origin')
+    expect(String(sent.body)).not.toMatch(/[<>&]/)
+    expect(JSON.parse(String(sent.body))).toEqual(payload)
+    const headers = new Headers(sent.headers)
+    expect(headers.get('Content-Type')).toBe('application/json')
+    expect(headers.get('X-CSRF-Token')).toBe('csrf-test')
+    expect(headers.get('Idempotency-Key')).toBe('b'.repeat(32))
+    expect(headers.get('X-Client-Request-Id')).toMatch(/^[a-f0-9]{32}$/)
+    expect(console.error).not.toHaveBeenCalled()
+  })
+
+  it('preserves literal escape sequences, quotes, HTML entities and line breaks after exactly one JSON parse', () => {
+    const payload = { title: '引号 " 与反斜杠 \\', content: '<p>&lt;正文&gt; &amp; \\u003c \\u0026</p>\n下一行 🔥' }
+    const body = json('PUT', payload).body as string
+    expect(body).not.toMatch(/[<>&]/)
+    expect(JSON.parse(body)).toEqual(payload)
+  })
+
+  it('keeps the full maximum-length article content after JSON decoding', () => {
+    const content = '<p>' + '<>&火'.repeat(24998) + 'x</p>'
+    expect(content.length).toBe(100000)
+    const body = json('POST', { content }).body as string
+    expect(/[<>&]/.test(body)).toBe(false)
+    expect(JSON.parse(body).content).toBe(content)
+  })
+
+  it('preserves JSON values and an omitted body for other existing callers', () => {
+    for (const value of [null, false, 0, '', ['a', { revision: 2 }], { confirm: true, requestKey: 'test' }]) {
+      expect(JSON.parse(json('POST', value).body as string)).toEqual(value)
+    }
+    expect(json('POST', undefined)).toEqual({ method: 'POST', body: undefined })
   })
 })
 
