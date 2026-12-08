@@ -3,7 +3,7 @@ import time
 import logging
 import json
 import uuid
-from sqlalchemy import select, update, func
+from sqlalchemy import select, update, func, text
 from sqlalchemy.exc import IntegrityError
 from . import models as m
 from .time import now
@@ -58,6 +58,8 @@ def run_once(database, settings, providers, *, stop_requested=None):
             if stopped():
                 break
             with database.begin() as db:
+                # API 立即发布也会写 publication_order；把读取 MAX 与 CAS 更新放在同一 SQLite 写锁内。
+                db.execute(text("BEGIN IMMEDIATE"))
                 state = db.get(m.WorkerState, "publication")
                 if stopped() or not state or state.owner != owner or state.lease_until <= now():
                     break

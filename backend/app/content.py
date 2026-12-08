@@ -6,7 +6,7 @@ import json
 import re
 import nh3
 from sqlalchemy.dialects.sqlite import insert
-from sqlalchemy import update, select, func
+from sqlalchemy import update, select, func, text
 from . import models as m
 from .errors import DomainError, conflict, not_found
 from .audit import record
@@ -172,6 +172,9 @@ def finish_pending(db, article_id, status, reason):
 
 
 def publish(db, settings, identity, article_id, data):
+    # publication_order 是全库唯一序号；先取得 SQLite 写锁，避免两个并发发布同时读到同一个 MAX。
+    db.rollback()
+    db.execute(text("BEGIN IMMEDIATE"))
     item = get_article(db, article_id, identity.organization)
     check_version(item, data)
     if item.published_revision is not None:

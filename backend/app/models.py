@@ -1,6 +1,6 @@
 """Local persistence only. No equipment ledger or inspection-entry model."""
 import uuid
-from sqlalchemy import Float, String, Text, Integer, ForeignKey, UniqueConstraint, CheckConstraint
+from sqlalchemy import Float, String, Text, Integer, ForeignKey, UniqueConstraint, CheckConstraint, Index
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from .time import now
 
@@ -130,7 +130,8 @@ class Dispatch(Base):
 
 class PublicationJob(Base):
     __tablename__ = "publication_jobs"
-    __table_args__ = (UniqueConstraint("article_id", "publication_version"),)
+    __table_args__ = (UniqueConstraint("article_id", "publication_version"),
+                      Index("ix_publication_jobs_status", "status", "scheduled_at"))
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)
     organization: Mapped[str] = mapped_column(String(128), index=True)
     article_id: Mapped[str] = mapped_column(ForeignKey("articles.id"))
@@ -138,7 +139,7 @@ class PublicationJob(Base):
     publication_version: Mapped[int]
     scheduled_at: Mapped[int]
     created_by: Mapped[str] = mapped_column(String(128))
-    status: Mapped[str] = mapped_column(String(32), index=True)
+    status: Mapped[str] = mapped_column(String(32))
     reason: Mapped[str] = mapped_column(String(128), default="")
     created_at: Mapped[int] = mapped_column(default=now)
     finished_at: Mapped[int | None] = mapped_column(nullable=True)
@@ -191,6 +192,7 @@ class Audit(Base):
 
 class AdminNotification(Base):
     __tablename__ = "admin_notifications"
+    __table_args__ = (Index("ix_admin_notifications_status", "status", "created_at"),)
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)
     organization: Mapped[str] = mapped_column(String(128))
     alert_id: Mapped[str] = mapped_column(ForeignKey("weather_alerts.id"))

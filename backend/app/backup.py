@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 from pathlib import Path
 from .time import now
+from .content_integrity import validate_content_references
 
 SCHEMA = "0011_reader_sessions"
 SUPPORTED_SCHEMAS = {"0007_yiyi_schedule", "0008_weather_content", "0009_yiyi_publications", "0010_cos_image_url", SCHEMA}
@@ -27,10 +28,13 @@ def readonly(file):
 
 def references(db_file):
     with readonly(db_file) as db:
+        # 同一次只读快照核验所有指针，避免在线检查时混用并发保存前后的版本。
+        db.execute("BEGIN")
         if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or db.execute("PRAGMA foreign_key_check").fetchone():
             raise ValueError("database_integrity_failed")
         if db.execute("SELECT version_num FROM alembic_version").fetchone()[0] not in SUPPORTED_SCHEMAS:
             raise ValueError("backup_schema_mismatch")
+        validate_content_references(db)
         files = {"fire.db": None}
         for key, sha in db.execute("SELECT storage_key, sha256 FROM media"):
             files["media/" + key] = sha

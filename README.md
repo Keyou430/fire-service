@@ -17,6 +17,8 @@
 
 数管接入入口：[当前接入契约与验收清单](docs/shuguan-integration-2026-12-03.md)。白大菜体验版读取授权及容器检查见[员工阅读配置](docs/employee-reader-setup.md)。历史交接背景：[消防安全专区交接说明](docs/fire-safety-handover-and-shuguan-integration-2026-12-01.md)。公开整理边界和差异见[代码整理说明](docs/repository-extraction.md)。
 
+内容库的并发发布、版本和媒体引用完整性检查见[内容数据库设计排查](docs/content-database-audit-2026-12-08.md)。新版后端可运行 `python -m app.cli check-content-db` 进行只读检查，不会创建空库或修改内容。
+
 员工阅读使用五分钟随机会话，不需要独立签名密钥；邑邑使用上游已有业务 JWT，也不要求新增签名密钥。升级到随机会话版须先备份原数据，执行 `python -m app.cli migrate` 至 `0011_reader_sessions`，再启动新版 API；仅新增会话表，不替换既有内容和发送历史。员工阅读与邑邑各自的 Compose 覆盖模板见 `deploy/compose.employee-reader.override.yaml.example` 和 `deploy/compose.yiyi.override.yaml.example`。
 
 邑邑灰度配置文件已提供：[yiyi-config.grayscale.json](deploy/yiyi-config.grayscale.json)。新版每次使用已通过原身份校验的当前管理员登录 Token，不再要求把会过期的 JWT 配置为 `FIRE_YIYI_TOKEN`；单位默认取当前已验证身份，凭据不写入配置或数据库。登录恢复/续期后下次请求自动使用新凭据，发送请求不自动重试。

@@ -8,13 +8,28 @@ from .db import migrate
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["migrate", "openapi", "backup", "backup-full", "verify-backup", "restore-isolated", "copy-article-image", "check-employee-reader", "check-yiyi"])
+    parser.add_argument("command", choices=["migrate", "openapi", "backup", "backup-full", "verify-backup", "restore-isolated", "copy-article-image", "check-employee-reader", "check-yiyi", "check-content-db"])
     parser.add_argument("--article-id")
     parser.add_argument("--output")
     parser.add_argument("--source")
     args = parser.parse_args()
     settings = Settings()
-    if args.command == "check-yiyi":
+    if args.command == "check-content-db":
+        from .backup import references, safe_file, digest
+        try:
+            refs = references(settings.data_dir / "fire.db")
+            for name, expected_sha in refs.items():
+                file = safe_file(settings.data_dir.resolve(), name)
+                if expected_sha and digest(file) != expected_sha:
+                    raise ValueError("content_media_checksum_failed")
+        except ValueError as error:
+            print(json.dumps({"verified": False, "reason": str(error)}))
+            parser.exit(1)
+        except (OSError, sqlite3.Error):
+            print(json.dumps({"verified": False, "reason": "content_database_unavailable"}))
+            parser.exit(1)
+        print(json.dumps({"verified": True, "scope": "content_references_and_local_files", "files": len(refs)}))
+    elif args.command == "check-yiyi":
         from .yiyi_fixed import configured_yiyi
         provider = configured_yiyi(settings)
         if not getattr(provider, "configuration_valid", False):
