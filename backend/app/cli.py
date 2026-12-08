@@ -17,15 +17,16 @@ def main():
     if args.command == "check-yiyi":
         from .yiyi_fixed import configured_yiyi
         provider = configured_yiyi(settings)
-        if not provider.connected:
+        if not getattr(provider, "configuration_valid", False):
             print(json.dumps({"configured": False, "errorKey": "yiyi_configuration_invalid", "reason": provider.config_error}))
             parser.exit(1)
-        # 仅校验本进程的配置和请求头格式，不访问上游、不签发凭据、不触发发送。
-        print(json.dumps({"configured": True, "bindingCount": len(provider.bindings), "scope": "configuration_only"}))
+        # 仅校验配置；管理员登录凭据只在实际请求中验证和绑定，不要求静态环境 JWT。
+        print(json.dumps({"configured": True, "bindingCount": len(provider.bindings), "scope": "configuration_only",
+                          "credentialSource": "current_session"}))
     elif args.command == "check-employee-reader":
         from .employee_reader import configured, ReaderConfigurationError
         try:
-            _, _, bindings = configured()
+            _, bindings = configured()
             if not bindings:
                 raise ReaderConfigurationError("bindings_empty")
         except ReaderConfigurationError as error:

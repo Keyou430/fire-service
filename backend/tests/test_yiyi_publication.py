@@ -255,7 +255,7 @@ def test_verified_mapping_is_in_full_database_backup(app, client, auto, tmp_path
     assert preview(client, formal).status_code == 200
     destination = tmp_path.parent / (tmp_path.name + "-backup")
     assert full_backup(app.state.settings, destination)["verified"]
-    assert verify_backup(destination)["schema"] == "0010_cos_image_url"
+    assert verify_backup(destination)["schema"] == "0011_reader_sessions"
     with sqlite3.connect(destination / "fire.db") as db:
         assert db.execute("SELECT content_id,phase,article_revision FROM yiyi_publications").fetchone() == ("cnt_auto", "verified", 7)
 

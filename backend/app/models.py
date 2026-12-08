@@ -13,6 +13,18 @@ class Base(DeclarativeBase):
     pass
 
 
+class EmployeeReaderSession(Base):
+    __tablename__ = "employee_reader_sessions"
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    origin: Mapped[str] = mapped_column(String(512))
+    subject: Mapped[str] = mapped_column(String(128))
+    organization: Mapped[str] = mapped_column(String(128))
+    unit: Mapped[str] = mapped_column(String(128))
+    employee: Mapped[str] = mapped_column(String(128))
+    issued_at: Mapped[int]
+    expires_at: Mapped[int] = mapped_column(index=True)
+
+
 class Article(Base):
     __tablename__ = "articles"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)

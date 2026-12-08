@@ -31,21 +31,27 @@ class YiyiRejected(YiyiRequestError):
                          evidence or diagnostic("yiyi_request_rejected"))
 
 
+def validate_yiyi_origin(origin):
+    if not isinstance(origin, str) or any(ord(c) <= 32 or ord(c) == 127 for c in origin):
+        _invalid()
+    try:
+        url = urlsplit(origin)
+        valid = (url.scheme == "https" and url.hostname and url.port != 0
+                 and not url.username and not url.password and "@" not in url.netloc
+                 and not url.path and not url.query and not url.fragment
+                 and "?" not in origin and "#" not in origin)
+    except ValueError:
+        valid = False
+    if not valid:
+        _invalid()
+    return origin
+
+
 class YiyiUpstreamClient:
     def __init__(self, origin, token, transport=None):
-        if not isinstance(origin, str) or any(ord(c) <= 32 or ord(c) == 127 for c in origin):
+        self.origin = validate_yiyi_origin(origin)
+        if not isinstance(token, str) or not token.strip() or any(ord(c) < 32 or ord(c) == 127 for c in token):
             _invalid()
-        try:
-            url = urlsplit(origin)
-            valid = (url.scheme == "https" and url.hostname and url.port != 0
-                     and not url.username and not url.password and "@" not in url.netloc
-                     and not url.path and not url.query and not url.fragment
-                     and "?" not in origin and "#" not in origin)
-        except ValueError:
-            valid = False
-        if not valid or not isinstance(token, str) or not token.strip() or any(ord(c) < 32 or ord(c) == 127 for c in token):
-            _invalid()
-        self.origin = origin
         self._token = token
         self._transport = transport
         self.credential_fingerprint = sha256(token.encode("utf-8")).hexdigest()

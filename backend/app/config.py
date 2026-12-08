@@ -11,7 +11,6 @@ class Settings:
     cos_upload_url: str = field(default_factory=lambda: os.environ.get("FIRE_COS_UPLOAD_URL", ""))
     cos_upload_token: str = field(default_factory=lambda: os.environ.get("FIRE_COS_UPLOAD_TOKEN", ""), repr=False)
     yiyi_config_file: str = field(default_factory=lambda: os.environ.get("FIRE_YIYI_CONFIG_FILE", ""))
-    yiyi_business_token: str = field(default_factory=lambda: os.environ.get("FIRE_YIYI_TOKEN", ""), repr=False)
     qweather_api_host: str = ""
     qweather_credential_id: str = ""
     qweather_developer_id: str = ""

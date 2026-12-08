@@ -22,7 +22,7 @@ def test_database_backup_preserves_publication_and_floor_references(app, client,
         assert connection.execute("SELECT published_revision FROM articles WHERE id=?", (article["id"],)).fetchone()[0] == 1
         storage_key = connection.execute("SELECT media.storage_key FROM floor_current JOIN floor_maps ON floor_current.map_id=floor_maps.id JOIN media ON floor_maps.media_id=media.id").fetchone()[0]
         assert (app.state.settings.media_dir / storage_key).is_file()
-        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0010_cos_image_url"
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0011_reader_sessions"
     finally:
         connection.close()
 

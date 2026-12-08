@@ -29,5 +29,5 @@ def test_upgrade_from_0006_preserves_manual_tasks_and_null_means_immediate(tmp_p
     with sqlite3.connect(tmp_path / "fire.db") as db:
         assert db.execute("SELECT title,scheduled_at,result FROM manual_yiyi_previews").fetchone() == ("历史人工发送", None, '{"status":"accepted"}')
         assert db.execute("SELECT id,status,mode FROM dispatches").fetchone() == ("prior-task", "accepted", "manual-yiyi")
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0010_cos_image_url",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0011_reader_sessions",)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []

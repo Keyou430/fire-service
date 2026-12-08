@@ -1,5 +1,5 @@
 {
   "origin": "https://upstream.example.invalid",
-  "organization": "example-org",
+  "organization": null,
   "bindings": []
 }

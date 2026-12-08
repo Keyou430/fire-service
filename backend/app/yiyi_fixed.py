@@ -1,11 +1,12 @@
 """Configured-recipient adapter with durable verified publication bindings."""
 import json
+from hashlib import sha256
 from pathlib import Path
 from pydantic import Field
 from .schemas import Contract
 from .errors import DomainError
 from .yiyi_content import content_fingerprint
-from .yiyi_upstream import YiyiUpstreamClient
+from .yiyi_upstream import YiyiUpstreamClient, validate_yiyi_origin
 
 
 class PublishedBinding(Contract):
@@ -69,7 +70,7 @@ class ConfiguredYiyi:
 class MissingConfiguredYiyi:
     configured_recipients = True
     connected = False
-    reason = "邑邑接口未配置：需要服务端业务JWT和单位配置；接收人由上游后端配置"
+    reason = "邑邑接口未配置：需要当前管理员有效登录和单位配置；接收人由上游后端配置"
 
     def __init__(self, config_error="not_initialized"):
         self.config_error = config_error
@@ -78,8 +79,7 @@ class MissingConfiguredYiyi:
             "config_unreadable": "邑邑服务端无法读取单位配置，请核对容器内文件挂载和读取权限",
             "config_invalid_json": "邑邑服务端单位配置不是有效的 UTF-8 JSON，请维护人员修正",
             "config_invalid_schema": "邑邑服务端单位配置结构无效，仅允许 origin、organization、bindings 字段",
-            "token_missing": "邑邑服务端未设置 FIRE_YIYI_TOKEN，浏览器登录令牌不会自动转交上游",
-            "token_invalid": "邑邑服务端 FIRE_YIYI_TOKEN 格式无效，请核对凭据注入及多余空白或换行",
+            "login_required": "邑邑发送需要当前管理员的有效登录，请重新登录后核对",
             "origin_invalid": "邑邑上游地址无效，origin 必须是无路径、查询或凭据的 HTTPS 源地址",
             "bindings_invalid": "邑邑单位或历史绑定无效，请核对 organization、bindings 的格式、版本和单位一致性",
         }
@@ -89,6 +89,49 @@ class MissingConfiguredYiyi:
 
 class UninitializedYiyi(MissingConfiguredYiyi):
     """An omitted adapter inherits server settings; explicit disabled adapters do not."""
+
+
+class SessionConfiguredYiyi(MissingConfiguredYiyi):
+    """Validated configuration; credentials are bound only after request authentication."""
+    configuration_valid = True
+
+    def __init__(self, origin, organization, bindings):
+        super().__init__("login_required")
+        self.origin = origin
+        self.organization = organization
+        self._transport = None
+        if organization is None:
+            if bindings:
+                raise ValueError("Dynamic organization cannot use static bindings")
+            self.bindings = []
+        else:
+            self.bindings = ConfiguredYiyi(None, organization, bindings).bindings
+
+    def for_identity(self, identity, token):
+        organization = identity.organization if self.organization is None else self.organization
+        if organization != identity.organization:
+            raise DomainError(403, "yiyi_organization_denied", "当前单位未配置该邑邑渠道")
+        client = YiyiUpstreamClient(self.origin, token, transport=self._transport)
+        # 标识已核实的用户/单位与上游范围，不使用易过期的 JWT 指纹。
+        # 同一账号正常续期后仍可查询原任务；换账号或单位仍由权限和任务归属检查阻断。
+        context = ["current-login-v1", self.origin, identity.subject, identity.organization]
+        client.credential_fingerprint = sha256(json.dumps(context, separators=(",", ":")).encode()).hexdigest()
+        return ConfiguredYiyi(client, organization, [value.model_dump() for value in self.bindings])
+
+
+def request_yiyi(request, identity):
+    provider = request.app.state.providers.manual_yiyi
+    if not isinstance(provider, SessionConfiguredYiyi):
+        return provider
+    session = getattr(request.state, "verified_business_session", None)
+    if not session:
+        raise DomainError(401, "login_required", "请重新登录后核对邑邑发送")
+    token, subject, organization = session
+    if (subject, organization) != (identity.subject, identity.organization):
+        raise DomainError(403, "yiyi_login_changed", "登录身份或单位已变化，请重新登录后核对邑邑发送")
+    if not token.isascii() or not token.isprintable() or token.strip() != token:
+        raise DomainError(401, "login_required", "当前登录凭据无效，请重新登录")
+    return provider.for_identity(identity, token)
 
 
 def configured_yiyi(settings):
@@ -103,20 +146,14 @@ def configured_yiyi(settings):
         return MissingConfiguredYiyi("config_invalid_json")
     if not isinstance(value, dict) or set(value) != {"origin", "organization", "bindings"}:
         return MissingConfiguredYiyi("config_invalid_schema")
-    # JWT 只从进程环境配置读取，私有绑定文件和浏览器请求均不能提供令牌。
-    token = settings.yiyi_business_token
-    if not token:
-        return MissingConfiguredYiyi("token_missing")
-    if not isinstance(token, str) or not token.isascii() or not token.isprintable() or token.strip() != token:
-        return MissingConfiguredYiyi("token_invalid")
     try:
-        client = YiyiUpstreamClient(value["origin"], token)
+        origin = validate_yiyi_origin(value["origin"])
     except ValueError:
         return MissingConfiguredYiyi("origin_invalid")
     try:
         if not isinstance(value["bindings"], list):
             raise ValueError("Invalid Yiyi bindings")
-        return ConfiguredYiyi(client, value["organization"], value["bindings"])
+        return SessionConfiguredYiyi(origin, value["organization"], value["bindings"])
     except (ValueError, TypeError):
         return MissingConfiguredYiyi("bindings_invalid")
 

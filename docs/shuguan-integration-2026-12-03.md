@@ -44,9 +44,9 @@
 
 ## 4. 邑邑：同步、人工核对、发送
 
-[configured_yiyi](../backend/app/yiyi_fixed.py) 使用仓库外的 `FIRE_YIYI_CONFIG_FILE`，配置上游 origin、组织及可选历史绑定；`FIRE_YIYI_TOKEN` 由服务端环境注入，缺失或无效则关闭发送。所需上游地址、组织授权、业务凭据及其轮换方式由对方提供；不要把真实值放进仓库。接收名单由邑邑上游 `fire.module.yiyi-accts` 固定配置，当前请求不能指定单用户，也不能假设可以读取或验证名单；须由上游维护方人工确认配置和覆盖范围。
+[configured_yiyi](../backend/app/yiyi_fixed.py) 使用 `FIRE_YIYI_CONFIG_FILE` 加载上游及单位规则，已提供不含凭据的[灰度配置](../deploy/yiyi-config.grayscale.json)。用户于 2026-12-07 确认上游为灰度域名，业务 JWT 为当前管理员登录 Token；新版在身份、权限和 CSRF 校验后按请求绑定当前凭据，不再读取 `FIRE_YIYI_TOKEN`。`organization: null` 使用服务端已核实的当前单位。接收名单继续由上游 `fire.module.yiyi-accts` 固定配置，须由维护方确认覆盖范围。
 
-登录适配、具体配置缺项和容器内 `check-yiyi` 检查见[邑邑服务端配置](yiyi-server-setup.md)。`create_app` 在仅注入身份时会加载未指定的邑邑渠道；显式禁用或自定义渠道保持原样。浏览器登录 token 不自动作为上游业务 JWT。
+登录适配、具体配置缺项和容器内 `check-yiyi` 检查见[邑邑服务端配置](yiyi-server-setup.md)。`create_app` 在仅注入身份时会加载未指定的邑邑渠道；显式禁用或自定义渠道保持原样。只有本次通过原身份提供器核验的会话凭据可以转交固定上游，任意请求头不能覆盖它。
 
 [自动同步](yiyi-automatic-publication.md) 在核对时创建或复用上游内容，保存、读回、发布并核验，持久记录绑定；同步本身不发送通知。人工核对内容，并由上游维护方确认固定名单后，仅可确认立即发送；[yiyi_configured_service.py](../backend/app/yiyi_configured_service.py) 明确拒绝选人、全员选择和预约请求。部署切换时须排查并禁用旧的自动发送 worker 及本机测试启动器，防止旧任务重复投递；当前 [worker.py](../backend/app/worker.py) 仍保留 `manual-yiyi` 历史调度入口，[yiyi_schedule.py](../backend/app/yiyi_schedule.py) 会重新核验目录与原确认快照，当前固定名单提供器不提供该目录能力。上线前核查遗留预约，不能为恢复旧预约而接回测试提供器；正常文章预约发布、天气采集和管理员通知按各自授权独立运行。
 

@@ -2,6 +2,8 @@
 
 体验版先通过 `POST /api/fire/v1/employee-session` 换取五分钟的只读消防会话，再读取资讯、宣导和图纸。这个接口返回 `503 employee_reader_unconfigured` 时，请求尚未通过服务配置检查；仅重新上传小程序不能修复。
 
+员工换票复用现有白大菜登录校验，不需要 `FIRE_BDC_READER_SIGNING_KEY`，也不生成另一份自签 JWT。服务端使用安全随机会话，现有 SQLite 仅保存其 SHA-256 摘要、有效期和身份范围，不保存业务 token 或可直接使用的会话原文。API 重启或多个进程共用同一数据目录时，会话仍可核验；每次读取继续复核真实单位和权限。
+
 ## 1. 在实际 API 容器检查
 
 更新包含检查命令的后端代码并重建 API 镜像后执行：
@@ -14,7 +16,6 @@ docker exec fire-service-api-1 python -m app.cli check-employee-reader
 
 | reason | 需要修正 |
 | --- | --- |
-| signing_key_missing_or_short | 在 API 进程环境注入至少 32 字节的随机 `FIRE_BDC_READER_SIGNING_KEY` |
 | config_path_missing | 设置 API 进程的 `FIRE_BDC_READER_CONFIG` |
 | config_unreadable | 确认文件挂载到容器内、路径正确且 API 用户可读 |
 | config_invalid_json | 修正 UTF-8 JSON 编码、括号或引号等格式 |
@@ -66,16 +67,17 @@ services:
   api:
     environment:
       FIRE_BDC_READER_CONFIG: /run/secrets/fire-employee-reader.json
-      FIRE_BDC_READER_SIGNING_KEY: ${FIRE_BDC_READER_SIGNING_KEY:?请配置员工阅读签名密钥}
     volumes:
       - ${FIRE_BDC_READER_CONFIG_HOST:?请指定主机映射文件}:/run/secrets/fire-employee-reader.json:ro
 ```
 
-`FIRE_BDC_READER_CONFIG_HOST` 仅供 Compose 解析，为主机上实际文件的绝对路径；`FIRE_BDC_READER_CONFIG` 是 API 容器内路径。签名密钥从部署凭据系统或受控环境注入，不提交 Git、不放入小程序。可以用安全随机生成器生成 32 字节以上的密钥；不要把占位文字当成密钥。
+`FIRE_BDC_READER_CONFIG_HOST` 仅供 Compose 解析，为主机上实际文件的绝对路径；`FIRE_BDC_READER_CONFIG` 是 API 容器内路径。完整的独立覆盖模板见 `deploy/compose.employee-reader.override.yaml.example`，不依赖邑邑凭据或配置。旧的签名密钥环境变量不再读取，可以从部署配置中移除。
 
 Compose 的 `.env` 只用于变量替换，必须通过 `environment` 或已有 `env_file` 明确传入 API 容器。只把变量写进宿主机 `.env` 而没有传入容器，不会生效。修改环境变量后，在现有 Compose 项目目录运行 `docker compose up -d --no-deps --force-recreate api`；单纯 `restart` 不会更新容器环境。随后再次运行第 1 节的检查命令。
 
-本功能不需要数据库迁移。保持原消防数据目录及管理员身份适配。替换签名密钥会使旧阅读会话失效，员工重新进入后再换取新会话。
+此次升级需要新增会话表的 `0011_reader_sessions` 增量迁移。在原有数据目录完成受控备份后，按既有部署流程暂停服务更新，在实际后端环境执行 `python -m app.cli migrate`，再启动新版 API，确认 `/readyz` 就绪。迁移只新增会话表，不替换文章、媒体、发送记录或管理员身份适配。
+
+旧版自签会话升级后失效，员工重新进入会自动换取新的随机会话。新版会话五分钟后失效，后续换票会清理过期记录；隔离恢复会清除会话，防止旧快照复用访问凭据。小程序的换票响应结构未变，无需因本次会话格式调整修改宿主或重新上传体验版。
 
 ## 4. 验收
 
@@ -86,4 +88,4 @@ Compose 的 `.env` 只用于变量替换，必须通过 `environment` 或已有 
 
 若配置检查成功但返回 `identity_not_connected`，需把部署原有的权威身份适配正确注入 API；不能替换为本地测试提供器。`permission_denied` 要核对 `fire.read`；`employee_identity_missing` 要核对字段路径；`employee_profile_unavailable` 要核对 API 到灰度员工资料接口的连接和真实响应。
 
-本机源码不包含真实员工映射、服务器签名密钥或服务器管理会话。本说明和本地回归不能代替目标容器配置后的真实员工验收。
+本机源码不包含真实员工授权映射或服务器管理会话。本说明和本地回归不能代替目标容器配置后的真实员工验收。

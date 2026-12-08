@@ -1,0 +1,13 @@
+# 合并到现有 Compose，按实际 API 服务名调整 api；不能独立启动。
+# 每次使用已验证的管理员登录 JWT，不存储环境 Token，不需要独立签名密钥或员工阅读配置。
+services:
+  api:
+    environment:
+      FIRE_YIYI_CONFIG_FILE: /run/secrets/fire-yiyi-config.json
+    volumes:
+      - type: bind
+        source: ${FIRE_YIYI_CONFIG_HOST:?请指定主机上的真实邑邑单位配置文件}
+        target: /run/secrets/fire-yiyi-config.json
+        read_only: true
+        bind:
+          create_host_path: false

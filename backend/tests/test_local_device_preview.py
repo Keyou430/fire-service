@@ -37,8 +37,7 @@ def test_device_preview_keeps_yiyi_disabled_with_valid_service_configuration(app
     config = tmp_path / 'yiyi.json'
     config.write_text(json.dumps({'origin': 'https://upstream.example.invalid',
         'organization': 'org-a', 'bindings': []}), encoding='utf-8')
-    settings = replace(app.state.settings, public_origin=ORIGIN, yiyi_config_file=str(config),
-                       yiyi_business_token='fixture-service-token')
+    settings = replace(app.state.settings, public_origin=ORIGIN, yiyi_config_file=str(config))
     application = create_device_preview(settings, 'org-a')
     try:
         assert application.state.providers.manual_yiyi.connected is False

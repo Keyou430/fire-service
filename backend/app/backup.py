@@ -8,8 +8,8 @@ import sqlite3
 from pathlib import Path
 from .time import now
 
-SCHEMA = "0010_cos_image_url"
-SUPPORTED_SCHEMAS = {"0007_yiyi_schedule", "0008_weather_content", "0009_yiyi_publications", SCHEMA}
+SCHEMA = "0011_reader_sessions"
+SUPPORTED_SCHEMAS = {"0007_yiyi_schedule", "0008_weather_content", "0009_yiyi_publications", "0010_cos_image_url", SCHEMA}
 ALLOWED = re.compile(r"(?:fire\.db|media/[a-f0-9]{48}\.(?:png|mp4)|weather-secrets/[a-f0-9]{32}\.(?:pem|key))")
 
 
@@ -141,6 +141,9 @@ def restore_isolated(settings, source, output):
         db.execute("UPDATE publication_jobs SET status='cancelled', reason='restored_requires_review', finished_at=? WHERE status='scheduled'", (now(),))
         db.execute("UPDATE articles SET scheduled_at=NULL, scheduled_revision=NULL, publication_version=publication_version+1, publication_reason='restored_requires_review' WHERE scheduled_at IS NOT NULL")
         db.execute("UPDATE manual_yiyi_previews SET expires_at=0")
+        if manifest["schema"] == "0011_reader_sessions":
+            # 恢复环境不能继承原环境仍有效的员工访问会话。
+            db.execute("DELETE FROM employee_reader_sessions")
         db.execute("UPDATE weather_settings SET enabled=0")
         db.execute("UPDATE worker_state SET lease_until=0, heartbeat_at=0")
     references(destination / "fire.db")

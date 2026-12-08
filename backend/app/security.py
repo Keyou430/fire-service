@@ -17,12 +17,15 @@ def current_identity(request: Request):
             token = authorization[7:]
     if not token:
         raise DomainError(401, "login_required", "请从数管授权入口登录；员工请使用原业务登录")
-    identity = request.app.state.providers.identity.verify_session(token)
-    identity = request.app.state.providers.identity.current_identity(identity.subject, identity.organization)
+    verified = request.app.state.providers.identity.verify_session(token)
+    identity = request.app.state.providers.identity.current_identity(verified.subject, verified.organization)
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
         expected = request.app.state.settings.public_origin.rstrip("/")
         if request.headers.get("Origin") != expected or not compare_digest(request.headers.get("X-CSRF-Token", ""), identity.csrf):
             raise DomainError(403, "csrf_failed", "请求来源或安全校验失败")
+    # 邑邑与本次管理员登录使用同一业务 JWT。只把已验证的会话放到本次请求上下文，
+    # 不读取任意 token 请求头、不保存到全局渠道或数据库，也不返回给浏览器。
+    request.state.verified_business_session = (token, verified.subject, verified.organization)
     return identity
 
 

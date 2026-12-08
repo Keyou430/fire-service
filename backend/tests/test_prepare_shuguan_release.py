@@ -33,6 +33,8 @@ def test_export_preserves_uncommitted_files_and_excludes_private_data(tmp_path):
     root.mkdir()
     subprocess.run(["git", "init", "-q", str(root)], check=True)
     sources = {"VERSION": "test.1", "backend/requirements.lock": "", "backend/migrations/versions/0010_cos_image_url.py": "",
+        "backend/migrations/versions/0011_reader_sessions.py": "",
+        "deploy/yiyi-config.grayscale.json": '{"origin":"https://grayscale.wygzc.cn","organization":null,"bindings":[]}',
         "docs/openapi.json": "{}", "docs/shuguan-integration-2026-12-03.md": "交接", "admin-web/pnpm-lock.yaml": "",
         "miniprogram/README.md": "小程序", "backend/requirements.in": "dependency",
         "miniprogram/packageFire/styles/common.scss": "$color: red;",
@@ -51,10 +53,13 @@ def test_export_preserves_uncommitted_files_and_excludes_private_data(tmp_path):
     output = tmp_path / "delivery"
     result = release.prepare(root, output)
     manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["migrationHead"] == "0011_reader_sessions"
     assert result["sourceFiles"] == len(sources) + 1
     assert manifest["includesUncommittedChanges"]
     with ZipFile(output / manifest["archives"][0]["name"]) as archive:
         assert "fire-service/docs/new.md" in archive.namelist()
+        assert "fire-service/backend/migrations/versions/0011_reader_sessions.py" in archive.namelist()
+        assert "fire-service/deploy/yiyi-config.grayscale.json" in archive.namelist()
         assert not any(name.endswith("/.env") or "/dist/" in name for name in archive.namelist())
     for item in manifest["archives"]:
         with ZipFile(output / item["name"]) as archive:
@@ -65,6 +70,16 @@ def test_export_preserves_uncommitted_files_and_excludes_private_data(tmp_path):
         release.prepare(root, output)
     with pytest.raises(ValueError, match="仓库外"):
         release.prepare(root, root / "delivery")
+    (root / "deploy/yiyi-config.grayscale.json").unlink()
+    subprocess.run(["git", "-C", str(root), "rm", "--cached", "deploy/yiyi-config.grayscale.json"], check=True, capture_output=True)
+    with pytest.raises(ValueError, match="交接必需"):
+        release.prepare(root, tmp_path / "missing-yiyi-configuration")
+    (root / "deploy/yiyi-config.grayscale.json").write_text(sources["deploy/yiyi-config.grayscale.json"], encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "add", "deploy/yiyi-config.grayscale.json"], check=True)
+    (root / "backend/migrations/versions/0011_reader_sessions.py").unlink()
+    subprocess.run(["git", "-C", str(root), "rm", "--cached", "backend/migrations/versions/0011_reader_sessions.py"], check=True, capture_output=True)
+    with pytest.raises(ValueError, match="交接必需"):
+        release.prepare(root, tmp_path / "missing-reader-migration")
 
 
 def test_private_key_marker_blocks_archive(tmp_path):

@@ -78,6 +78,8 @@ def prepare(root, output):
     names = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
     source_names = [name for name in names if name and source_allowed(name)]
     required = {"VERSION", "backend/requirements.lock", "backend/migrations/versions/0010_cos_image_url.py",
+        "backend/migrations/versions/0011_reader_sessions.py",
+        "deploy/yiyi-config.grayscale.json",
         "docs/openapi.json", "docs/shuguan-integration-2026-12-03.md", "admin-web/pnpm-lock.yaml", "miniprogram/README.md"}
     if not required.issubset(source_names):
         raise ValueError("源码缺少交接必需文件")
@@ -95,7 +97,7 @@ def prepare(root, output):
     manifest = {"version": version, "createdAt": datetime.now(timezone.utc).isoformat(),
         "gitBaseCommit": git(root, "rev-parse", "HEAD").strip(),
         "includesUncommittedChanges": bool(git(root, "status", "--porcelain").strip()),
-        "migrationHead": "0010_cos_image_url", "targetAcceptance": "NOT_PERFORMED",
+        "migrationHead": "0011_reader_sessions", "targetAcceptance": "NOT_PERFORMED",
         "dataAndCredentialsIncluded": False, "archives": archives}
     (output / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (output / "交付说明.md").write_text("# 消防安全专区数管接入交付包\n\n"
@@ -111,7 +113,7 @@ def prepare(root, output):
         + "2. 部署方确认HTTPS域名、回调白名单、端口及持久目录，替换deploy中的占位参数。验证/admin/、/healthz、/readyz和同源API。\n"
         + "3. 宿主按miniprogram/README.md合并消防分包与可信会话提供器，配置微信合法域名。验证原登录、账号切换、资讯、视频和图纸真机链路。\n"
         + "4. 在维护窗口按同一快照备份并迁移fire.db、media和weather-secrets，保留发送幂等及恢复状态。按接入清单完成目标环境验收。\n\n"
-        + "先核验 SHA256SUMS，再按部署说明备份、迁移至 0009，分别部署 API、单实例 worker 和静态页面；不要安装 tools 中的本机测试入口。\n",
+        + "先核验 SHA256SUMS，再按部署说明备份、迁移至 0011_reader_sessions，分别部署 API、单实例 worker 和静态页面；员工阅读不需要独立签名密钥，不要安装 tools 中的本机测试入口。\n",
         encoding="utf-8")
     sums = [hashlib.sha256(file.read_bytes()).hexdigest() + "  " + file.name for file in sorted(output.iterdir())]
     (output / "SHA256SUMS").write_text("\n".join(sums) + "\n", encoding="utf-8")

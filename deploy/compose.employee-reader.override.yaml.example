@@ -1,0 +1,13 @@
+# 合并到现有 Compose，按实际 API 服务名调整 api；不能独立启动。
+# 员工阅读仅需真实映射文件，不需要独立签名密钥或邑邑配置。
+services:
+  api:
+    environment:
+      FIRE_BDC_READER_CONFIG: /run/secrets/fire-employee-reader.json
+    volumes:
+      - type: bind
+        source: ${FIRE_BDC_READER_CONFIG_HOST:?请指定主机上的真实员工映射文件}
+        target: /run/secrets/fire-employee-reader.json
+        read_only: true
+        bind:
+          create_host_path: false

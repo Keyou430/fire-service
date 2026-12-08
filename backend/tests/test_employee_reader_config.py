@@ -18,7 +18,7 @@ def reader_config():
 
 def run_check(tmp_path, monkeypatch, config=None, raw=None):
     monkeypatch.setenv("FIRE_DATA_DIR", str(tmp_path / "unused-data"))
-    monkeypatch.setenv("FIRE_BDC_READER_SIGNING_KEY", "private-signing-key" * 3)
+    monkeypatch.delenv("FIRE_BDC_READER_SIGNING_KEY", raising=False)
     path = tmp_path / "private-reader.json"
     path.write_text(raw if raw is not None else json.dumps(config or reader_config()), encoding="utf-8")
     monkeypatch.setenv("FIRE_BDC_READER_CONFIG", str(path))
@@ -41,7 +41,7 @@ def test_checker_reports_valid_config_without_exposing_keys_or_people(tmp_path, 
 
 
 @pytest.mark.parametrize("problem,reason", [
-    ("key", "signing_key_missing_or_short"), ("path", "config_path_missing"),
+    ("path", "config_path_missing"),
     ("unreadable", "config_unreadable"), ("json", "config_invalid_json"),
     ("schema", "config_invalid_schema"), ("empty", "bindings_empty"),
 ])
@@ -51,9 +51,7 @@ def test_checker_names_configuration_failure_without_exposing_values(tmp_path, m
         config["bindings"] = []
     run_check(tmp_path, monkeypatch, config=config,
               raw="{private-invalid" if problem == "json" else "[]" if problem == "schema" else None)
-    if problem == "key":
-        monkeypatch.delenv("FIRE_BDC_READER_SIGNING_KEY")
-    elif problem == "path":
+    if problem == "path":
         monkeypatch.delenv("FIRE_BDC_READER_CONFIG")
     elif problem == "unreadable":
         monkeypatch.setenv("FIRE_BDC_READER_CONFIG", str(tmp_path / "private-missing.json"))

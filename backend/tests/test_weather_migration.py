@@ -22,7 +22,7 @@ def test_upgrade_preserves_existing_alert_and_legacy_rules(tmp_path):
         row = db.execute("SELECT id, revision, title, location_revision, source_digest, attributions FROM weather_alerts").fetchone()
         assert row == ("legacy-alert", 3, "旧预警", None, "", "[]")
         assert db.execute("SELECT id FROM reminder_configs").fetchone()[0] == "legacy-rule"
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0010_cos_image_url"
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0011_reader_sessions"
         assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
 
 

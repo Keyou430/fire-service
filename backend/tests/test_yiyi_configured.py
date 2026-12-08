@@ -180,17 +180,17 @@ def test_private_configuration_is_explicit_and_never_guesses_auth(app, tmp_path,
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"origin": "https://upstream.example.invalid", "organization": "org-a",
         "bindings": []}), encoding="utf-8")
-    provider = configured_yiyi(replace(app.state.settings, yiyi_config_file=str(config), yiyi_business_token="private-test-token"))
-    assert provider.connected and provider.configured_recipients
+    provider = configured_yiyi(replace(app.state.settings, yiyi_config_file=str(config)))
+    assert provider.configuration_valid and not provider.connected and provider.configured_recipients
     from app.config import Settings
     monkeypatch.setenv("FIRE_YIYI_CONFIG_FILE", str(config))
     monkeypatch.setenv("FIRE_YIYI_TOKEN", "environment-test-token")
-    assert configured_yiyi(Settings()).connected
+    assert configured_yiyi(Settings()).configuration_valid
     assert "environment-test-token" not in repr(Settings())
     monkeypatch.delenv("FIRE_YIYI_TOKEN")
-    assert not configured_yiyi(Settings()).connected
+    assert configured_yiyi(Settings()).configuration_valid
     config.write_text('{"token": "must-not-be-exposed"}', encoding="utf-8")
-    missing = configured_yiyi(replace(app.state.settings, yiyi_config_file=str(config), yiyi_business_token="private-test-token"))
+    missing = configured_yiyi(replace(app.state.settings, yiyi_config_file=str(config)))
     assert not missing.connected and "must-not-be-exposed" not in missing.reason
 
 

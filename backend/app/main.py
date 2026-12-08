@@ -125,7 +125,7 @@ def create_app(settings=None, providers=None):
         try:
             with application.state.database() as db:
                 version = db.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-                if version != "0010_cos_image_url":
+                if version != "0011_reader_sessions":
                     raise ValueError("schema mismatch")
             return {"status": "ready", "externalIntegrations": "separately_gated"}
         except Exception:

@@ -25,7 +25,7 @@
 
 宿主首页应在已有 `onShow` 中调用一次 `loadFireCard()`。进入消防专区时，在微信开发者工具的 Network 中筛选 `/api/fire/v1/`。首页资讯、全部资讯和固定宣导分别读 `daily-news`、`news`、`notices`。请使用与发布人同单位、具备 `fire.read` 的员工账号。
 
-白大菜体验版换取阅读会话时若返回 `503 employee_reader_unconfigured`，按[员工阅读配置](../docs/employee-reader-setup.md)在实际 API 容器内检查密钥、映射路径及文件挂载。小程序会明确显示员工授权配置缺失；返回 `employee_unmapped` 则提示当前员工尚未关联。仅更新小程序不补齐服务器配置。
+白大菜体验版换取阅读会话时若返回 `503 employee_reader_unconfigured`，按[员工阅读配置](../docs/employee-reader-setup.md)在实际 API 容器内检查映射路径及文件挂载。员工阅读使用短期随机会话，不需要独立签名密钥；升级后由后端执行会话表迁移，小程序响应结构不变。小程序会明确显示员工授权配置缺失；返回 `employee_unmapped` 则提示当前员工尚未关联。仅更新小程序不补齐服务器配置。
 
 | 实际表现 | 核对位置 |
 | --- | --- |
