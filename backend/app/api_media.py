@@ -1,6 +1,9 @@
 from fastapi import APIRouter, Depends, Request, UploadFile, File, Form
 from fastapi.responses import FileResponse
 from sqlalchemy import select
+import hashlib
+import re
+import json
 from . import models as m, schemas as s, media
 from .article_video import store_video
 from .db import get_db
@@ -40,17 +43,71 @@ async def upload_article_video(request: Request, file: UploadFile = File(), iden
 @router.get("/api/fire/admin/v1/article-media/{media_id}")
 def preview_media(media_id: str, request: Request,
                   identity=Depends(require_any_permission("fire.content.edit", "fire.content.publish")), db=Depends(get_db)):
+    item, _ = article_media_record(db, media_id, identity)
+    return file_response(request.app.state.settings, item)
+
+
+def article_media_record(db, media_id, identity):
+    referenced = None
     if "fire.content.edit" not in identity.permissions:
         # 发布人员只可审阅本单位文章当前修订引用的附件；排除未入稿及已移除的上传。
-        referenced = select(m.ArticleRevision.article_id).join(m.Article, m.Article.id == m.ArticleRevision.article_id).where(
-            m.Article.organization == identity.organization, m.ArticleRevision.revision == m.Article.revision,
-            m.ArticleRevision.media_ids.contains('"' + media_id + '"', autoescape=True))
-        if not db.scalar(select(referenced.exists())):
+        referenced = db.execute(select(m.Article.id, m.Article.revision).join(m.ArticleRevision,
+            (m.Article.id == m.ArticleRevision.article_id) & (m.Article.revision == m.ArticleRevision.revision)).where(
+                m.Article.organization == identity.organization,
+                m.ArticleRevision.media_ids.contains('"' + media_id + '"', autoescape=True)).limit(1)).first()
+        if not referenced:
             raise DomainError(403, "permission_denied", "当前账号仅可审阅文章当前版本引用的附件")
     item = db.get(m.Media, media_id)
     if not item or item.organization != identity.organization or item.purpose != "article":
         not_found()
-    return file_response(request.app.state.settings, item)
+    return item, referenced
+
+
+@router.post("/api/fire/admin/v1/article-media/{media_id}/playback", response_model=s.Envelope[s.VideoPlaybackView])
+def video_playback(media_id: str, request: Request,
+                   data: s.VideoPlaybackInput,
+                   identity=Depends(require_any_permission("fire.content.edit", "fire.content.publish")), db=Depends(get_db)):
+    item, _ = article_media_record(db, media_id, identity)
+    if item.media_type != "video/mp4":
+        raise DomainError(422, "invalid_video", "该附件不是视频")
+    source_grant = None
+    grant_path = f"{request.app.state.settings.public_origin.rstrip('/')}/api/fire/files/"
+    match = re.fullmatch(re.escape(grant_path) + r"([A-Za-z0-9_-]{43})", data.source)
+    if match:
+        source_grant = db.get(m.FileGrant, hashlib.sha256(match[1].encode()).hexdigest())
+    article_id = data.articleId or (source_grant.resource_id if source_grant and source_grant.resource_type in {"article", "article-preview"} else None)
+    referenced = None
+    if article_id:
+        from .content import get_article
+        article = get_article(db, article_id, identity.organization)
+        version = db.get(m.ArticleRevision, (article.id, article.revision))
+        if version and media_id in json.loads(version.media_ids):
+            referenced = article
+        elif "fire.content.edit" not in identity.permissions:
+            raise DomainError(403, "permission_denied", "该文章当前修订未引用此视频")
+    if not referenced:
+        if "fire.content.edit" not in identity.permissions:
+            raise DomainError(403, "permission_denied", "请从引用此视频的文章申请播放")
+        if db.scalar(select(m.ArticleRevision.article_id).where(m.ArticleRevision.media_ids.contains('"' + media_id + '"', autoescape=True)).limit(1)):
+            raise DomainError(409, "video_reference_changed", "视频已入稿，请保存当前文章后重新核对播放")
+    direct_sources = {"/api/fire/media/" + media_id, "/api/fire/admin/v1/article-media/" + media_id}
+    if data.source not in direct_sources:
+        if not source_grant or source_grant.media_id != media_id or source_grant.organization != identity.organization:
+            not_found()
+        if referenced and (source_grant.resource_type not in {"article", "article-preview"}
+                           or source_grant.resource_id != referenced.id or source_grant.revision != referenced.revision):
+            not_found()
+        if not referenced and source_grant.resource_type != "media-preview":
+            not_found()
+    settings = request.app.state.settings
+    if not (settings.media_dir / item.storage_key).is_file():
+        raise DomainError(503, "file_unavailable", "服务器视频原文件缺失，请维护人员核对媒体目录或恢复备份")
+    # 原生 video/Range 请求不携带 API 的 Bearer；先鉴权再签发限时随机地址，不公开媒体目录。
+    resource_type, resource_id, revision = ("article-preview", referenced.id, referenced.revision) if referenced else ("media-preview", item.id, 1)
+    url, expires = media.grant(db, settings, item.id, identity.organization, resource_type, resource_id,
+                               revision, lifetime=max(settings.grant_seconds, 3600))
+    db.commit()
+    return {"data": {"previewUrl": url, "expiresAt": expires}}
 
 
 @router.get("/api/fire/admin/v1/floor-maps/{floor_id}", response_model=s.Envelope[s.FloorHistory])

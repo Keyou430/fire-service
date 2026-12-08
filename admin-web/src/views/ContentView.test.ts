@@ -16,8 +16,8 @@ vi.mock('element-plus', async () => {
   return { ElDropdown: dropdown, ElDropdownMenu: box, ElDropdownItem: item, ElTooltip: box, ElDialog: drawer, ElButton: button, ElInput: input, ElSelect: select, ElOption: option, ElDrawer: drawer, ElAlert: defineComponent({ props: ['title'], setup(props, { slots }) { return () => h('div', [props.title, slots.default?.()]) } }), ElForm: box, ElFormItem: box, ElEmpty: box, ElSegmented: box, ElSkeleton: box, ElTag: box, ElMessage: { error: vi.fn(), warning: vi.fn(), success: vi.fn() }, ElMessageBox: { confirm: vi.fn().mockResolvedValue('confirm') } }
 })
 const editedBody = vi.hoisted(() => vi.fn())
-const imageResolver = vi.hoisted(() => ({ resolve: undefined as undefined | ((source: string) => Promise<string>) }))
-vi.mock('../components/BodyEditor.vue', async () => { const { defineComponent, h, watchEffect } = await import('vue'); return { default: defineComponent({ props: ['modelValue', 'resolveImage'], setup(props, { expose }) { watchEffect(() => { imageResolver.resolve = props.resolveImage }); expose({ getContent: () => editedBody() ?? props.modelValue, hasChanges: () => false, isUploading: () => false, focusSection() {}, insertCase() {} }); return () => h('div', { 'data-editor': '' }, props.modelValue) } }) } })
+const imageResolver = vi.hoisted(() => ({ resolve: undefined as undefined | ((source: string) => Promise<string>), resolveVideo: undefined as undefined | ((source: string) => Promise<string>) }))
+vi.mock('../components/BodyEditor.vue', async () => { const { defineComponent, h, watchEffect } = await import('vue'); return { default: defineComponent({ props: ['modelValue', 'resolveImage', 'resolveVideo'], setup(props, { expose }) { watchEffect(() => { imageResolver.resolve = props.resolveImage; imageResolver.resolveVideo = props.resolveVideo }); expose({ getContent: () => editedBody() ?? props.modelValue, hasChanges: () => false, isUploading: () => false, focusSection() {}, insertCase() {} }); return () => h('div', { 'data-editor': '' }, props.modelValue) } }) } })
 vi.mock('../components/layout/SplitPane.vue', async () => { const { defineComponent, h } = await import('vue'); return { default: defineComponent({ setup(_, { slots }) { return () => h('div', [slots.start?.(), slots.end?.()]) } }) } })
 vi.mock('../components/preview/PreviewPane.vue', async () => { const { defineComponent, h } = await import('vue'); return { default: defineComponent({ props: ['verifyState','html'], setup(props, { slots }) { return () => h('div', { 'data-preview-state': props.verifyState }, [props.html, slots.actions?.()]) } }) } })
 vi.mock('../components/ManualYiyiSend.vue', async () => { const { defineComponent, h } = await import('vue'); return { default: defineComponent({ setup(_, { expose }) { expose({ show: sendShowMock }); return () => h('div', { 'data-manual-send': '' }) } }) } })
@@ -54,6 +54,52 @@ describe('content workflow preserves business operations', () => {
     refreshSession.mockRejectedValueOnce(new Error('当前登录账号或单位已改变'))
     await expect(imageResolver.resolve!('/api/fire/admin/v1/article-media/' + 'a'.repeat(32))).rejects.toThrow('单位已改变')
     expect(apiMock.mock.calls.some(([path]) => path.endsWith('/image-preview'))).toBe(false)
+  })
+
+  it('resolves native video playback using a short-lived URL without changing saved HTML', async () => {
+    await mount()
+    ;(host.querySelector('.article-item') as HTMLButtonElement).click(); await flush()
+    const source = '/api/fire/media/' + 'a'.repeat(32), grant = location.origin + '/api/fire/files/' + 'b'.repeat(43)
+    apiMock.mockResolvedValueOnce({ previewUrl: grant, expiresAt: '2099-01-01T00:00:00Z' })
+    expect(await imageResolver.resolveVideo!(source)).toBe(grant)
+    expect(refreshSession).toHaveBeenCalledWith('image')
+    expect(apiMock).toHaveBeenLastCalledWith('/article-media/' + 'a'.repeat(32) + '/playback', { method: 'POST', body: JSON.stringify({ source, articleId: draft.id }) })
+    expect(host.querySelector('[data-editor]')?.textContent).not.toContain('/api/fire/files/')
+  })
+
+  it('renews an expired video grant only when it still identifies the selected article revision', async () => {
+    await mount()
+    ;(host.querySelector('.article-item') as HTMLButtonElement).click(); await flush()
+    const old = location.origin + '/api/fire/files/' + 'b'.repeat(43), current = '/api/fire/admin/v1/article-media/' + 'a'.repeat(32)
+    const latest = { ...draft, content: '<p>正文</p><video src="' + current + '"></video>' }
+    editedBody.mockReturnValue('<p>正文</p><video src="' + old + '"></video>')
+    apiMock.mockResolvedValueOnce(latest).mockResolvedValueOnce({ previewUrl: location.origin + '/api/fire/files/' + 'c'.repeat(43) })
+    const url = await imageResolver.resolveVideo!(old)
+    expect(url).toBe(location.origin + '/api/fire/files/' + 'c'.repeat(43))
+    expect(apiMock.mock.calls.slice(-2)).toEqual([
+      ['/articles/article-a'],
+      ['/article-media/' + 'a'.repeat(32) + '/playback', { method: 'POST', body: JSON.stringify({ source: old, articleId: draft.id }) }],
+    ])
+  })
+
+  it('allows a newly uploaded video to play before its article is saved', async () => {
+    await mount()
+    button('新建消防资讯').click(); await flush()
+    const source = '/api/fire/admin/v1/article-media/' + 'a'.repeat(32), grant = location.origin + '/api/fire/files/' + 'b'.repeat(43)
+    apiMock.mockResolvedValueOnce({ previewUrl: grant })
+    expect(await imageResolver.resolveVideo!(source)).toBe(grant)
+    expect(apiMock).toHaveBeenLastCalledWith('/article-media/' + 'a'.repeat(32) + '/playback', { method: 'POST', body: JSON.stringify({ source }) })
+  })
+
+  it('renews video access for a sender using the latest published grant', async () => {
+    const old = location.origin + '/api/fire/files/' + 'b'.repeat(43), fresh = location.origin + '/api/fire/files/' + 'c'.repeat(43)
+    const formal = { ...draft, status: 'published', publishedRevision: 1, content: '<video src="' + old + '"></video>' }
+    apiMock.mockResolvedValueOnce({ items: [formal], hasMore: false })
+    await mount(['fire.content.send'])
+    ;(host.querySelector('.article-item') as HTMLButtonElement).click(); await flush()
+    apiMock.mockResolvedValueOnce({ ...formal, content: '<video src="' + fresh + '"></video>' })
+    expect(await imageResolver.resolveVideo!(old)).toBe(fresh)
+    expect(apiMock.mock.calls.some(([path]) => path.endsWith('/playback'))).toBe(false)
   })
 
   it('refreshes an expired file source before requesting a replacement without rewriting the editor', async () => {

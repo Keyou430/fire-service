@@ -28,6 +28,9 @@ def store_video(db, settings, identity, data):
             frame = next(container.decode(stream))
             if frame.width != width or frame.height != height:
                 raise ValueError("video dimensions changed")
+            # 服务器能解码不代表浏览器能播放；排除常见浏览器不支持的 High 10/4:2:2/4:4:4。
+            if frame.format.name not in {"yuv420p", "yuvj420p"}:
+                raise ValueError("8-bit 4:2:0 required for browser playback")
     except (av.error.FFmpegError, ValueError, StopIteration, OverflowError):
-        raise DomainError(422, "invalid_video", "请上传真实MP4视频：H.264编码、可选AAC音频，最长30分钟，分辨率不超过4K") from None
+        raise DomainError(422, "invalid_video", "请上传MP4视频：H.264、8位YUV420（非10位或4:4:4）、可选AAC音频，最长30分钟，分辨率不超过4K") from None
     return store_bytes(db, settings, identity, data, "article", "video/mp4", width, height)

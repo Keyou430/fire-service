@@ -7,14 +7,14 @@ vi.mock('../api', () => ({ api: mediaApi }))
 vi.mock('element-plus', async importOriginal => { const actual = await importOriginal<typeof import('element-plus')>(); return { ...actual, ElMessageBox: messageBoxes } })
 import BodyEditor from './BodyEditor.vue'
 import type { Editor } from '@tiptap/vue-3'
-type EditorApi = { insertCase(): Promise<void>; getContent(): string; isUploading(): boolean; imageResult(event: Event): void }
+type EditorApi = { insertCase(): Promise<void>; getContent(): string; isUploading(): boolean; imageResult(event: Event): void; videoResult(event: Event): void }
 let app: ReturnType<typeof createApp>, host: HTMLDivElement, previews: string[], errors: string[]
 let editorState: { modelValue: string; resetKey: number; disabled: boolean; articleId?: string }
-async function mount(initial = '<p></p>', refreshImageSession?: () => Promise<void>, resolveImage?: (source: string) => Promise<string>) {
+async function mount(initial = '<p></p>', refreshImageSession?: () => Promise<void>, resolveImage?: (source: string) => Promise<string>, resolveVideo?: (source: string) => Promise<string>) {
   previews = []; errors = []; editorState = reactive({ modelValue: initial, resetKey: 0, disabled: false })
   host = document.createElement('div'); document.body.append(host)
   let instance!: EditorApi
-  app = createApp({ render: () => h(BodyEditor, { ...editorState, refreshImageSession, resolveImage, ref: (value: unknown) => { instance = value as EditorApi }, onPreview: (value: string) => previews.push(value), onError: (value: string) => errors.push(value) }) })
+  app = createApp({ render: () => h(BodyEditor, { ...editorState, refreshImageSession, resolveImage, resolveVideo, ref: (value: unknown) => { instance = value as EditorApi }, onPreview: (value: string) => previews.push(value), onError: (value: string) => errors.push(value) }) })
   app.mount(host); await nextTick(); return instance
 }
 function linkButton() { const button = [...host.querySelectorAll('button')].find(value => value.textContent?.trim() === '链接'); if (!button) throw new Error('Link button missing'); return button }
@@ -164,6 +164,52 @@ describe('historical image recovery', () => {
 })
 
 describe('article video uploads', () => {
+  const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); await nextTick() }
+  it('recovers video playback without saving the short-lived source into the document', async () => {
+    const source = '/api/fire/admin/v1/article-media/' + 'a'.repeat(32)
+    const playback = location.origin + '/api/fire/files/' + 'b'.repeat(43)
+    const resolve = vi.fn().mockResolvedValue(playback)
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    const editor = await mount('<p>视频正文</p><video src="' + source + '"></video>', undefined, undefined, resolve)
+    const video = host.querySelector<HTMLVideoElement>('.tiptap video')!, saved = editor.getContent()
+    video.dispatchEvent(new Event('error')); await flush()
+    expect(resolve).toHaveBeenCalledWith(source)
+    expect(video.getAttribute('src')).toBe(playback)
+    expect(video.load).toHaveBeenCalled()
+    video.dispatchEvent(new Event('loadedmetadata')); await flush()
+    expect(host.textContent).not.toContain('重新加载视频')
+    expect(editor.getContent()).toBe(saved)
+    expect(editor.getContent()).not.toContain('/api/fire/files/')
+  })
+
+  it('shows a persistent playback error and renews only when requested', async () => {
+    const source = '/api/fire/admin/v1/article-media/' + 'a'.repeat(32)
+    const resolve = vi.fn().mockResolvedValue(location.origin + '/api/fire/files/' + 'b'.repeat(43))
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    await mount('<video src="' + source + '"></video>', undefined, undefined, resolve)
+    const video = host.querySelector<HTMLVideoElement>('.tiptap video')!
+    video.dispatchEvent(new Event('error')); await flush()
+    video.dispatchEvent(new Event('error')); await flush()
+    expect(resolve).toHaveBeenCalledTimes(1)
+    expect(host.textContent).toContain('视频读取或解码失败')
+    const retry = [...host.querySelectorAll('button')].find(button => button.textContent?.trim() === '重新加载视频')!
+    expect(retry).toBeDefined(); retry.click(); await flush()
+    expect(resolve).toHaveBeenCalledTimes(2)
+  })
+
+  it('ignores video playback responses after switching articles', async () => {
+    let finish!: (url: string) => void
+    const resolve = vi.fn().mockReturnValue(new Promise<string>(done => { finish = done }))
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    await mount('<video src="/api/fire/admin/v1/article-media/' + 'a'.repeat(32) + '"></video>', undefined, undefined, resolve)
+    host.querySelector('video')!.dispatchEvent(new Event('error')); await flush()
+    expect(resolve).toHaveBeenCalledTimes(1)
+    const next = '/api/fire/admin/v1/article-media/' + 'c'.repeat(32)
+    editorState.modelValue = '<video src="' + next + '"></video>'; editorState.resetKey++; await flush()
+    finish(location.origin + '/api/fire/files/' + 'b'.repeat(43)); await flush()
+    expect(host.querySelector('video')!.getAttribute('src')).toBe(next)
+  })
+
   async function selectVideo(file: File) { const input = host.querySelector<HTMLInputElement>('[aria-label="上传正文视频"]')!; Object.defineProperty(input, 'files', { configurable: true, value: [file] }); input.dispatchEvent(new Event('change', { bubbles: true })); await nextTick(); await nextTick() }
   const uploaded = { id: 'a'.repeat(32), previewUrl: '/api/fire/admin/v1/article-media/' + 'a'.repeat(32), width: 320, height: 180 }
   it('uploads MP4 through the new endpoint and inserts a controlled video node', async () => {

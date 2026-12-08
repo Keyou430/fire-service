@@ -99,6 +99,16 @@ class MediaView(Contract):
     height: int
 
 
+class VideoPlaybackView(Contract):
+    previewUrl: str
+    expiresAt: str
+
+
+class VideoPlaybackInput(Contract):
+    source: str = Field(min_length=1, max_length=2048)
+    articleId: str | None = Field(default=None, min_length=1, max_length=128)
+
+
 class FloorMapView(Contract):
     id: str
     floorId: FloorId

@@ -1,7 +1,11 @@
 from dataclasses import replace
 from pathlib import Path
+from io import BytesIO
 import hashlib
 import re
+import av
+import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import update
 from app import models as m
 from app.backup import full_backup, verify_backup, restore_isolated
@@ -100,3 +104,92 @@ def test_video_duration_pixels_and_backups(client, app):
     assert video_entry['sha256'] == hashlib.sha256((FIXTURES / 'video-h264.mp4').read_bytes()).hexdigest()
     assert restore_isolated(original, backup, restored)['liveJobsDisabled']
     assert (restored / video_entry['path']).read_bytes() == (FIXTURES / 'video-h264.mp4').read_bytes()
+
+
+def test_video_playback_uses_short_grant_when_native_video_has_no_session(app, client):
+    item = upload(client).json()['data']
+    client.cookies.clear()
+    client.headers['Authorization'] = 'Bearer test-session'
+    with TestClient(app) as native:
+        assert native.get(item['previewUrl']).status_code == 401
+        response = client.post(item['previewUrl'] + '/playback', json={'source': item['previewUrl']})
+        assert response.status_code == 200, response.text
+        playback = response.json()['data']
+        chunk = native.get(playback['previewUrl'], headers={'Range': 'bytes=0-11'})
+        assert chunk.status_code == 206 and chunk.headers['content-type'] == 'video/mp4'
+        assert chunk.content == (FIXTURES / 'video-h264.mp4').read_bytes()[:12]
+
+
+def test_video_playback_does_not_grant_publishers_unreferenced_uploads(app, client):
+    item = upload(client).json()['data']
+    app.state.test_identity.permissions = {'fire.content.publish'}
+    assert client.post(item['previewUrl'] + '/playback', json={'source': item['previewUrl']}).status_code == 403
+    app.state.test_identity.permissions.add('fire.content.edit')
+    article = create_video(client, item['id']).json()['data']
+    app.state.test_identity.permissions = {'fire.content.publish'}
+    response = client.post(item['previewUrl'] + '/playback', json={'source': item['previewUrl'], 'articleId': article['id']})
+    assert response.status_code == 200, response.text
+    assert client.get(response.json()['data']['previewUrl']).status_code == 200
+    app.state.test_identity.permissions = {'fire.read'}
+    assert client.post(item['previewUrl'] + '/playback', json={'source': item['previewUrl']}).status_code == 403
+
+
+def test_published_video_can_exchange_its_scoped_employee_grant_and_revoke_after_withdraw(app, client):
+    video = upload(client).json()['data']
+    article = create_video(client, video['id']).json()['data']
+    published = publish(client, article).json()['data']
+    app.state.test_identity.permissions = {'fire.read'}
+    employee = client.get('/api/fire/v1/news/' + article['id']).json()['data']
+    employee_url = re.search(r'<video[^>]*src="([^"]+)"', employee['content']).group(1)
+    app.state.test_identity.permissions = {'fire.content.publish'}
+    exchanged = client.post(video['previewUrl'] + '/playback', json={'source': employee_url})
+    assert exchanged.status_code == 200, exchanged.text
+    playback = exchanged.json()['data']['previewUrl']
+    assert client.get(playback, headers={'Range': 'bytes=0-11'}).status_code == 206
+    assert transition(client, published, 'withdraw').status_code == 200
+    assert client.get(playback, headers={'Range': 'bytes=0-11'}).status_code == 403
+
+
+def test_upload_stage_playback_expires_as_soon_as_video_is_saved(client):
+    video = upload(client).json()['data']
+    response = client.post(video['previewUrl'] + '/playback', json={'source': video['previewUrl']})
+    assert response.status_code == 200, response.text
+    upload_url = response.json()['data']['previewUrl']
+    assert client.get(upload_url, headers={'Range': 'bytes=0-11'}).status_code == 206
+    article = create_video(client, video['id']).json()['data']
+    assert client.get(upload_url).status_code == 403
+    bound = client.post(video['previewUrl'] + '/playback', json={'source': video['previewUrl'], 'articleId': article['id']})
+    assert bound.status_code == 200, bound.text
+    assert client.get(bound.json()['data']['previewUrl']).status_code == 200
+
+
+def test_shared_video_is_bound_to_selected_article_not_first_reference(client):
+    video = upload(client).json()['data']
+    first = create_video(client, video['id']).json()['data']
+    second = create_video(client, video['id']).json()['data']
+    response = client.post(video['previewUrl'] + '/playback', json={'source': video['previewUrl'], 'articleId': second['id']})
+    assert response.status_code == 200, response.text
+    url = response.json()['data']['previewUrl']
+    changed = client.put('/api/fire/admin/v1/articles/' + first['id'], json={'title': '已移除视频', 'content': '<p>正文</p>',
+        'revision': first['revision'], 'publicationVersion': first['publicationVersion']})
+    assert changed.status_code == 200 and client.get(url).status_code == 200
+    changed = client.put('/api/fire/admin/v1/articles/' + second['id'], json={'title': '也已移除视频', 'content': '<p>正文</p>',
+        'revision': second['revision'], 'publicationVersion': second['publicationVersion']})
+    assert changed.status_code == 200 and client.get(url).status_code == 403
+
+
+@pytest.mark.parametrize('pixel_format', ['yuv444p', 'yuv420p10le'])
+def test_h264_formats_without_common_browser_support_are_rejected(client, pixel_format):
+    encoded = BytesIO()
+    with av.open(encoded, 'w', format='mp4') as container:
+        stream = container.add_stream('libx264', rate=1)
+        stream.width, stream.height, stream.pix_fmt = 32, 32, pixel_format
+        frame = av.VideoFrame(32, 32, pixel_format)
+        for plane in frame.planes:
+            plane.update(bytes(plane.buffer_size))
+        for packet in stream.encode(frame):
+            container.mux(packet)
+        for packet in stream.encode():
+            container.mux(packet)
+    response = client.post('/api/fire/admin/v1/article-videos', files={'file': ('unsupported.mp4', encoded.getvalue(), 'video/mp4')})
+    assert response.status_code == 422 and response.json()['errorKey'] == 'invalid_video'

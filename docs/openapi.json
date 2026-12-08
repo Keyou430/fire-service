@@ -1231,6 +1231,55 @@
         }
       }
     },
+    "/api/fire/admin/v1/article-media/{media_id}/playback": {
+      "post": {
+        "summary": "Video Playback",
+        "operationId": "video_playback_api_fire_admin_v1_article_media__media_id__playback_post",
+        "parameters": [
+          {
+            "name": "media_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Media Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoPlaybackInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_VideoPlaybackView_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/fire/admin/v1/floor-maps/{floor_id}": {
       "get": {
         "summary": "History",
@@ -3192,6 +3241,24 @@
         ],
         "title": "Envelope[Union[FloorMapView, NoneType]]"
       },
+      "Envelope_VideoPlaybackView_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "default": 200
+          },
+          "data": {
+            "$ref": "#/components/schemas/VideoPlaybackView"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Envelope[VideoPlaybackView]"
+      },
       "Envelope_WeatherCredentialsView_": {
         "properties": {
           "code": {
@@ -3882,6 +3949,54 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VideoPlaybackInput": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Source"
+          },
+          "articleId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Articleid"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source"
+        ],
+        "title": "VideoPlaybackInput"
+      },
+      "VideoPlaybackView": {
+        "properties": {
+          "previewUrl": {
+            "type": "string",
+            "title": "Previewurl"
+          },
+          "expiresAt": {
+            "type": "string",
+            "title": "Expiresat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "previewUrl",
+          "expiresAt"
+        ],
+        "title": "VideoPlaybackView"
       },
       "WeatherCredentialsInput": {
         "properties": {

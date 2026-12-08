@@ -157,6 +157,11 @@ def resolve_grant(db, token):
     elif item.resource_type == "article-preview":
         article = db.get(m.Article, item.resource_id)
         valid = article and article.organization == item.organization and article.revision == item.revision
+    elif item.resource_type == "media-preview":
+        # 上传阶段授权仅用于未入稿视频；保存后改用文章修订授权，避免绕过撤回/移除。
+        referenced = db.scalar(select(m.ArticleRevision.article_id).where(
+            m.ArticleRevision.media_ids.contains('"' + item.media_id + '"', autoescape=True)).limit(1))
+        valid = item.resource_id == item.media_id and not referenced
     else:
         version = db.get(m.FloorMap, item.resource_id)
         current = db.get(m.FloorCurrent, (item.organization, version.floor_id)) if version else None
@@ -165,6 +170,8 @@ def resolve_grant(db, token):
         raise DomainError(403, "file_grant_revoked", "图片版本已变更，请重新查询")
     media = db.get(m.Media, item.media_id)
     if not media or media.organization != item.organization:
+        not_found()
+    if item.resource_type == "media-preview" and (media.purpose != "article" or media.media_type != "video/mp4"):
         not_found()
     return media
 

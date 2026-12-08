@@ -11,7 +11,7 @@ import { isFileGrant, isPermanentImage } from '../preview/sanitize'
 import { api, type MediaView } from '../api'
 import { attachmentCount, attachmentLimitMessage, loadArticleContent, singleAttachment } from '../singleAttachment'
 
-const props = defineProps<{ modelValue: string; resetKey?: number; articleId?: string; disabled?: boolean; disabledReason?: string; maxImageBytes?: number; refreshImageSession?: () => Promise<void>; resolveImage?: (source: string) => Promise<string> }>()
+const props = defineProps<{ modelValue: string; resetKey?: number; articleId?: string; disabled?: boolean; disabledReason?: string; maxImageBytes?: number; refreshImageSession?: () => Promise<void>; resolveImage?: (source: string) => Promise<string>; resolveVideo?: (source: string) => Promise<string> }>()
 const emit = defineEmits<{ error: [message: string]; preview: [html: string]; change: []; 'cursor-section': [index: number] }>()
 let previewTimer: ReturnType<typeof setTimeout> | undefined, maximumTimer: ReturnType<typeof setTimeout> | undefined
 let lastLength = props.modelValue.length
@@ -129,12 +129,68 @@ async function retryImage() {
 }
 watch(attachments, count => { if (!count) forgetImage() })
 onBeforeUnmount(forgetImage)
+const failedVideo = ref<HTMLVideoElement | null>(null), videoError = ref(''), checkingVideo = ref(false)
+let videoSources = new WeakMap<HTMLVideoElement, string>(), attemptedVideos = new WeakSet<HTMLVideoElement>()
+const videoDisplays = new Set<HTMLVideoElement>(), failedVideos = new Map<HTMLVideoElement, string>(), pendingVideos = new Map<HTMLVideoElement, symbol>()
+function updateVideoFailure(video?: HTMLVideoElement, message = '') {
+  if (video) failedVideos.set(video, message)
+  for (const node of failedVideos.keys()) if (!node.isConnected) failedVideos.delete(node)
+  const latest = [...failedVideos.entries()].at(-1)
+  failedVideo.value = latest?.[0] ?? null; videoError.value = latest?.[1] ?? ''
+}
+function clearVideoRecovery() {
+  for (const video of videoDisplays) { const source = videoSources.get(video); if (source) video.setAttribute('src', source) }
+  videoDisplays.clear(); failedVideos.clear(); pendingVideos.clear()
+  videoSources = new WeakMap(); attemptedVideos = new WeakSet()
+  failedVideo.value = null; videoError.value = ''; checkingVideo.value = false
+}
+async function loadVideo(video: HTMLVideoElement) {
+  const source = videoSources.get(video) || video.getAttribute('src'), generation = props.resetKey, articleId = props.articleId, ticket = Symbol()
+  if (!source || !props.resolveVideo) return
+  videoSources.set(video, source); pendingVideos.set(video, ticket); checkingVideo.value = true
+  const unchanged = () => generation === props.resetKey && articleId === props.articleId && video.isConnected && videoSources.get(video) === source
+  try {
+    const url = await props.resolveVideo(source)
+    if (!unchanged()) return
+    if (!isFileGrant(url)) throw new Error('视频播放地址无效，请重新打开文章后重试')
+    videoDisplays.add(video)
+    video.setAttribute('src', url); video.load()
+  } catch (error) {
+    if (unchanged()) updateVideoFailure(video, (error as Error).message)
+  } finally {
+    if (pendingVideos.get(video) === ticket) pendingVideos.delete(video)
+    if (generation === props.resetKey && articleId === props.articleId) checkingVideo.value = pendingVideos.size > 0
+  }
+}
+function videoResult(event: Event) {
+  const video = event.target
+  if (!(video instanceof HTMLVideoElement)) return
+  if (event.type === 'loadedmetadata') { failedVideos.delete(video); updateVideoFailure(); return }
+  updateVideoFailure(video, '视频读取或解码失败，请重新加载；仍无画面时请确认视频为H.264、8位YUV420格式。')
+  if (!attemptedVideos.has(video) && props.resolveVideo) { attemptedVideos.add(video); void loadVideo(video) }
+}
+function mediaError(event: Event) { imageResult(event); videoResult(event) }
+function retryVideo() { if (failedVideo.value?.isConnected && !checkingVideo.value) void loadVideo(failedVideo.value) }
+watch(attachments, count => { if (!count) clearVideoRecovery() })
+onBeforeUnmount(clearVideoRecovery)
 const uploadReason = computed(() => props.disabled ? props.disabledReason || '当前正文不可编辑，请先进入草稿编辑态' : uploading.value ? '附件正在上传校验，请稍候' : attachments.value ? attachmentLimitMessage : '')
 const Video = TiptapNode.create({
   name: 'video', group: 'block', atom: true, draggable: true,
   addAttributes() { return { src: { default: null } } },
   parseHTML() { return [{ tag: 'video[src]' }] },
   renderHTML({ HTMLAttributes }) { return ['video', mergeAttributes(HTMLAttributes, { controls: '', preload: 'metadata', playsinline: '' })] },
+  addNodeView() {
+    return ({ node }) => {
+      const dom = document.createElement('video')
+      dom.controls = true; dom.preload = 'metadata'; dom.playsInline = true
+      dom.setAttribute('src', node.attrs.src); videoSources.set(dom, node.attrs.src)
+      return { dom, ignoreMutation: () => true, update(next) {
+        if (next.type.name !== 'video') return false
+        if (videoSources.get(dom) !== next.attrs.src) { dom.setAttribute('src', next.attrs.src); videoSources.set(dom, next.attrs.src) }
+        return true
+      } }
+    }
+  },
 })
 const editor = useEditor({
   content: props.modelValue, editable: !props.disabled,
@@ -146,6 +202,7 @@ const editor = useEditor({
 watch(editor, instance => { attachments.value = instance ? attachmentCount(instance.state.doc) : 0 }, { flush: 'sync' })
 watch(() => [props.modelValue, props.resetKey, props.articleId] as const, ([value, , articleId], [, , previousArticleId]) => {
   clearPreview()
+  clearVideoRecovery()
   const instance = editor.value
   instance?.chain().setMeta(loadArticleContent, true).setContent(value, { emitUpdate: false }).run()
   attachments.value = instance ? attachmentCount(instance.state.doc) : 0
@@ -160,7 +217,7 @@ watch(() => [props.modelValue, props.resetKey, props.articleId] as const, ([valu
   changed.value = false; lastLength = value.length; emit('preview', value); emit('cursor-section', -1)
 })
 // Serialize once when saving; typing must not rerender the parent article list.
-defineExpose({ getContent: () => editor.value?.getHTML() ?? props.modelValue, hasChanges: () => changed.value, isUploading: () => uploading.value, focusSection, insertCase, imageResult })
+defineExpose({ getContent: () => editor.value?.getHTML() ?? props.modelValue, hasChanges: () => changed.value, isUploading: () => uploading.value, focusSection, insertCase, imageResult, videoResult, mediaError })
 watch(() => props.disabled, value => editor.value?.setEditable(!value, false))
 
 async function link() {
@@ -240,7 +297,8 @@ async function upload(event: Event, kind: 'image' | 'video' = 'image') {
     </div>
     <p class="attachment-hint" role="status" aria-live="polite">{{ attachments > 1 ? '历史正文含多个附件，请删减至一个后保存、发布或发送；不会自动删除' : attachments ? '已添加一个附件；如需更换，请先选中并删除已有图片或视频' : '最多一个附件：图片或视频二选一；不上传则仅发送文本' }}</p>
     <p v-if="failedImage || usingLocalImage" role="alert" class="attachment-hint">{{ imageSessionError || (usingLocalImage ? '服务器图片未能加载，当前使用本次选择的本机图片预览。' : '图片未能加载，请核对登录会话。') }}<el-button text :loading="checkingImage" @click="retryImage">重新加载图片</el-button></p>
-    <EditorContent :editor="editor" class="editor-document" @error.capture="imageResult" @load.capture="imageResult" />
+    <p v-if="failedVideo" role="alert" class="attachment-hint">{{ videoError || '视频未能加载，请重新加载。' }}<el-button text :loading="checkingVideo" @click="retryVideo">重新加载视频</el-button></p>
+    <EditorContent :editor="editor" class="editor-document" @error.capture="mediaError" @load.capture="imageResult" @loadedmetadata.capture="videoResult" />
   </section>
 </template>
 

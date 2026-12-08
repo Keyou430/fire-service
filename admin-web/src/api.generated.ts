@@ -499,6 +499,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/fire/admin/v1/article-media/{media_id}/playback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Video Playback */
+        post: operations["video_playback_api_fire_admin_v1_article_media__media_id__playback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/fire/admin/v1/floor-maps/{floor_id}": {
         parameters: {
             query?: never;
@@ -1256,6 +1273,15 @@ export interface components {
             code: number;
             data: components["schemas"]["FloorMapView"] | null;
         };
+        /** Envelope[VideoPlaybackView] */
+        Envelope_VideoPlaybackView_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["VideoPlaybackView"];
+        };
         /** Envelope[WeatherCredentialsView] */
         Envelope_WeatherCredentialsView_: {
             /**
@@ -1527,6 +1553,20 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** VideoPlaybackInput */
+        VideoPlaybackInput: {
+            /** Source */
+            source: string;
+            /** Articleid */
+            articleId?: string | null;
+        };
+        /** VideoPlaybackView */
+        VideoPlaybackView: {
+            /** Previewurl */
+            previewUrl: string;
+            /** Expiresat */
+            expiresAt: string;
         };
         /** WeatherCredentialsInput */
         WeatherCredentialsInput: {
@@ -2887,6 +2927,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    video_playback_api_fire_admin_v1_article_media__media_id__playback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                media_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VideoPlaybackInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_VideoPlaybackView_"];
                 };
             };
             /** @description Validation Error */

@@ -104,6 +104,29 @@ async function resolveArticleImage(source: string): Promise<string> {
   if (!unchanged()) throw new Error('当前文章已切换，请重新加载图片')
   return result.previewUrl
 }
+async function resolveArticleVideo(source: string): Promise<string> {
+  const item = current.value, generation = editorGeneration.value
+  await props.refreshSession('image')
+  const unchanged = () => !disposed && generation === editorGeneration.value && current.value?.id === item?.id
+  if (!unchanged()) throw new Error('当前文章已切换，请重新加载视频')
+  let mediaSource = source
+  if (isFileGrant(source)) {
+    if (!item) throw new Error('请从原文章重新加载视频')
+    const latest = await api<Article>('/articles/' + item.id)
+    if (!unchanged() || latest.revision !== item.revision || latest.publicationVersion !== item.publicationVersion) throw new Error('文章版本已变化，请核对内容列表后重新加载视频')
+    const sources = (html: string) => [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('video')].map(video => video.getAttribute('src'))
+    const index = [displayedHtml.value, bodyEditor.value?.getContent() ?? form.value.content, form.value.content]
+      .map(html => sources(html).indexOf(source)).find(value => value >= 0) ?? -1
+    if (index < 0) throw new Error('视频引用已变化，请核对内容列表后重试')
+    mediaSource = sources(latest.content)[index] || ''
+    if (isFileGrant(mediaSource)) return mediaSource // 仅发送角色只读正式版，使用本次重新签发的地址。
+  }
+  const match = /^\/api\/fire\/(?:admin\/v1\/article-media|media)\/([a-f0-9]{32})$/.exec(mediaSource)
+  if (!match) throw new Error('当前视频引用无法核对，请刷新文章后重试')
+  const result = await api<{ previewUrl: string }>('/article-media/' + match[1] + '/playback', json('POST', { source, ...(item ? { articleId: item.id } : {}) }))
+  if (!unchanged()) throw new Error('当前文章已切换，请重新加载视频')
+  return result.previewUrl
+}
 onMounted(() => { if (workspaceElement.value) { workspaceWidth.value = workspaceElement.value.clientWidth; workspaceObserver = new ResizeObserver(entries => { workspaceWidth.value = entries[0]?.contentRect.width || 0 }); workspaceObserver.observe(workspaceElement.value) } window.addEventListener('resize', updateViewport) })
 onBeforeUnmount(() => { disposed = true; clearInterval(publicationTimer); listGeneration++; workspaceObserver?.disconnect(); window.removeEventListener('resize', updateViewport); previewRequest++ })
 const editable = computed(() => categoryChosen.value && !busy.value && props.permissions.includes('fire.content.edit') && (!current.value || current.value.status === 'draft'))
@@ -294,7 +317,7 @@ defineExpose({ canLeave })
             <section class="editor-workspace" aria-label="文章编辑工作区">
               <div v-if="!categoryChosen" class="category-gate"><div><h2>先选择文章分类</h2><p class="muted">选定分类后填写标题和正文；保存前不会创建后台记录。</p><ArticleKindPicker :disabled="!permissions.includes('fire.content.edit')" disabled-reason="当前身份没有内容编辑权限" @choose="chooseKind" /></div></div>
               <div v-else class="body-workspace">
-                <BodyEditor ref="bodyEditor" :article-id="current?.id" :model-value="form.content" :reset-key="editorGeneration" :refresh-image-session="() => refreshSession('image')" :resolve-image="resolveArticleImage" :disabled="!editable" :disabled-reason="editReason" :max-image-bytes="10 * 1024 * 1024" @error="ElMessage.error" @preview="previewHtml = $event" @change="markEdited" @cursor-section="cursorSection = $event">
+                <BodyEditor ref="bodyEditor" :article-id="current?.id" :model-value="form.content" :reset-key="editorGeneration" :refresh-image-session="() => refreshSession('image')" :resolve-image="resolveArticleImage" :resolve-video="resolveArticleVideo" :disabled="!editable" :disabled-reason="editReason" :max-image-bytes="10 * 1024 * 1024" @error="ElMessage.error" @preview="previewHtml = $event" @change="markEdited" @cursor-section="cursorSection = $event">
                   <template v-if="splitMode === 'start-only'" #actions><div class="editor-pane-actions"><el-button text @click="toggleFocus">{{ focused ? '展开工作台' : '查看预览' }}</el-button><el-button v-if="!narrowEditor" text @click="togglePreview">预览全屏</el-button></div></template>
                 </BodyEditor>
                 <CaseOutline v-show="previewHtml.includes('<h2')" :html="previewHtml" :disabled="!editable" :disabled-reason="editReason" @focus="bodyEditor?.focusSection($event)" @insert="bodyEditor?.insertCase()" />
@@ -302,7 +325,7 @@ defineExpose({ canLeave })
               </div>
             </section>
           </template>
-          <template #end><PreviewPane @error.capture="bodyEditor?.imageResult($event)" @load.capture="bodyEditor?.imageResult($event)" :title="form.title" :summary="form.summary" :kind="form.kind" :html="displayedHtml" :published-at="current?.publishedAt" :verify-state="verifyState" :revision="verifiedRevision" :error="verifyError" :cursor-section="cursorSection"><template #actions><el-button text @click="toggleFocus">{{ narrowEditor ? '返回编辑' : '专注编辑' }}</el-button><el-button v-if="!narrowEditor" text @click="togglePreview">{{ splitMode === 'end-only' ? '退出全屏' : '预览全屏' }}</el-button></template></PreviewPane></template>
+          <template #end><PreviewPane @error.capture="bodyEditor?.mediaError($event)" @load.capture="bodyEditor?.imageResult($event)" @loadedmetadata.capture="bodyEditor?.videoResult($event)" :title="form.title" :summary="form.summary" :kind="form.kind" :html="displayedHtml" :published-at="current?.publishedAt" :verify-state="verifyState" :revision="verifiedRevision" :error="verifyError" :cursor-section="cursorSection"><template #actions><el-button text @click="toggleFocus">{{ narrowEditor ? '返回编辑' : '专注编辑' }}</el-button><el-button v-if="!narrowEditor" text @click="togglePreview">{{ splitMode === 'end-only' ? '退出全屏' : '预览全屏' }}</el-button></template></PreviewPane></template>
         </SplitPane>
       </div>
     </div>
