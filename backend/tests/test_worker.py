@@ -1,6 +1,7 @@
 from sqlalchemy import select
 from app import models as m
 from app.worker import acquire, run_once
+from app.integrations import configured_providers
 from test_publication import clock, schedule
 
 
@@ -25,3 +26,13 @@ def test_lease_prevents_another_publication_worker(app, client, article, clock):
     assert run_once(app.state.database, app.state.settings, app.state.providers) is None
     with app.state.database() as db:
         assert db.get(m.Article, article["id"]).published_revision is None
+
+
+def test_worker_without_identity_adapter_does_not_compete_with_configured_api(app, client, article, clock):
+    schedule(client, article, clock)
+    clock["time"] += 120
+    assert run_once(app.state.database, app.state.settings, configured_providers(app.state.settings)) is None
+    with app.state.database() as db:
+        assert db.get(m.WorkerState, "publication") is None
+        assert db.get(m.Article, article["id"]).publication_reason == ""
+    assert run_once(app.state.database, app.state.settings, app.state.providers)["published"] == 1

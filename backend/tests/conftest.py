@@ -1,4 +1,5 @@
 from dataclasses import replace
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
@@ -38,6 +39,11 @@ def app(tmp_path):
     migrate(settings)
     identity = TestIdentity()
     application = create_app(settings, Providers(identity=identity, manual_yiyi=MissingConfiguredYiyi()))
+    # 普通服务测试手动推进时钟并调用 tick；生产调度生命周期由专门用例新建 API 验证。
+    @asynccontextmanager
+    async def manual_ticks_only(_):
+        yield
+    application.router.lifespan_context = manual_ticks_only
     application.state.test_identity = identity
     yield application
     application.state.database.dispose()

@@ -6,11 +6,13 @@ from fastapi import Depends, Request
 from fastapi.testclient import TestClient
 import httpx
 import pytest
+from sqlalchemy import select
 
 from app.errors import DomainError
 from app.integrations import Identity, Providers
 from app.main import create_app
 from app.security import require_permission
+from test_publication import clock
 
 
 @pytest.fixture
@@ -145,7 +147,8 @@ def test_session_token_is_redacted_from_upstream_errors_and_request_logs(login_y
     assert "private-login" not in application.state.request_log.path.read_text(encoding="utf-8")
 
 
-def test_actual_preview_confirm_and_query_use_current_login_without_resending(app, client, article, tmp_path, monkeypatch):
+@pytest.mark.parametrize("publication_mode", ["immediate", "scheduled"])
+def test_actual_preview_confirm_and_query_use_current_login_without_resending(app, client, article, tmp_path, monkeypatch, clock, publication_mode):
     from app import models as m
     from app.yiyi_content import content_fingerprint
     from app.yiyi_fixed import configured_yiyi
@@ -161,7 +164,23 @@ def test_actual_preview_confirm_and_query_use_current_login_without_resending(ap
         return original_verify("test-session")
 
     monkeypatch.setattr(app.state.test_identity, "verify_session", verify)
-    formal = publish(client, article).json()["data"]
+    if publication_mode == "immediate":
+        formal = publish(client, article).json()["data"]
+    else:
+        from test_publication import schedule
+        schedule(client, article, clock)
+        clock["time"] += 180
+        restarted = create_app(app.state.settings, app.state.providers)
+        try:
+            with TestClient(restarted):
+                from test_publication_lifecycle import wait_for_publication
+                wait_for_publication(restarted.state.database, article["id"])
+                formal = client.get("/api/fire/admin/v1/articles/" + article["id"]).json()["data"]
+                assert formal["status"] == "published"
+                with restarted.state.database() as db:
+                    assert db.scalar(select(m.Dispatch.id)) is None
+        finally:
+            restarted.state.database.dispose()
     with app.state.database() as db:
         item = db.get(m.Article, formal["id"])
         version = db.get(m.ArticleRevision, (item.id, item.published_revision))

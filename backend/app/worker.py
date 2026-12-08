@@ -10,6 +10,7 @@ from .time import now
 from .errors import DomainError
 from .content import require_media
 from .audit import record
+from .integrations import MissingIdentity
 
 
 def acquire(database, owner, key="publication"):
@@ -24,7 +25,11 @@ def acquire(database, owner, key="publication"):
                 heartbeat_at=timestamp, last_result="{}")).rowcount)
 
 
-def run_once(database, settings, providers):
+def run_once(database, settings, providers, *, stop_requested=None):
+    # 未接入身份的独立 worker 不应抢占发布租约或改写预约原因，由已接入的 API 执行。
+    if isinstance(providers.identity, MissingIdentity):
+        return None
+    stopped = stop_requested or (lambda: False)
     owner = uuid.uuid4().hex
     try:
         if not acquire(database, owner):
@@ -37,6 +42,8 @@ def run_once(database, settings, providers):
             ids = list(db.scalars(select(m.PublicationJob.id).where(m.PublicationJob.status == "scheduled",
                 m.PublicationJob.scheduled_at <= now()).order_by(m.PublicationJob.scheduled_at, m.PublicationJob.id).limit(20)))
         for job_id in ids:
+            if stopped():
+                break
             with database() as db:
                 job = db.get(m.PublicationJob, job_id)
                 subject, organization = job.created_by, job.organization
@@ -48,9 +55,11 @@ def run_once(database, settings, providers):
                     permanent_reason = "publication_permission_revoked"
             except Exception:
                 temporary_reason = "publication_identity_unavailable"
+            if stopped():
+                break
             with database.begin() as db:
                 state = db.get(m.WorkerState, "publication")
-                if not state or state.owner != owner or state.lease_until <= now():
+                if stopped() or not state or state.owner != owner or state.lease_until <= now():
                     break
                 claimed = db.execute(update(m.PublicationJob).where(m.PublicationJob.id == job_id,
                     m.PublicationJob.status == "scheduled").values(status="scheduled")).rowcount

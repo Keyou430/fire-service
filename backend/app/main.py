@@ -14,6 +14,7 @@ from .request_log import RequestLog
 from .db import connect
 from .errors import DomainError
 from .integrations import configured_providers, IntegrationUnavailable
+from .publication_loop import lifespan as publication_lifespan
 from .api_content import router as content_router
 from .employee_reader import router as employee_reader_router
 from .api_media import router as media_router
@@ -55,7 +56,8 @@ def create_app(settings=None, providers=None):
     # Windows registry MIME associations must not turn JavaScript modules into text/plain.
     mimetypes.add_type("text/javascript", ".js")
     settings = settings or Settings()
-    application = FastAPI(title="白大菜消防独立服务", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
+    application = FastAPI(title="白大菜消防独立服务", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None,
+                          lifespan=publication_lifespan)
     application.state.settings = settings
     application.state.providers = providers or configured_providers(settings)
     from .yiyi_fixed import UninitializedYiyi, configured_yiyi

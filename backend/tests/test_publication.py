@@ -4,6 +4,7 @@ from sqlalchemy import select, func
 from app import models as m
 from app import content, worker
 from app.integrations import IntegrationUnavailable
+from app.errors import DomainError
 from conftest import publish, transition
 
 
@@ -132,12 +133,16 @@ def test_revoked_authorization_blocks_due_publication(app, client, article, cloc
     assert tick(app)["published"] == 0
 
 
-def test_identity_outage_waits_and_recovers_without_early_visibility(app, client, article, clock, monkeypatch):
+@pytest.mark.parametrize("status", [401, 403, 404, 503])
+def test_identity_outage_waits_and_recovers_without_early_visibility(app, client, article, clock, monkeypatch, status):
     schedule(client, article, clock)
     clock["time"] += 120
     original = app.state.providers.identity.current_identity
     def unavailable(*args):
-        raise IntegrationUnavailable("identity")
+        if status == 503:
+            raise IntegrationUnavailable("identity")
+        # 服务凭证或网关故障也可能返回这些状态，不能据此清除用户的预约。
+        raise DomainError(status, "identity_service_error", "身份服务暂不可用")
     monkeypatch.setattr(app.state.providers.identity, "current_identity", unavailable)
     assert tick(app)["published"] == 0
     with app.state.database() as db:
