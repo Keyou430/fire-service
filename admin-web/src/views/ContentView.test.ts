@@ -16,7 +16,8 @@ vi.mock('element-plus', async () => {
   return { ElDropdown: dropdown, ElDropdownMenu: box, ElDropdownItem: item, ElTooltip: box, ElDialog: drawer, ElButton: button, ElInput: input, ElSelect: select, ElOption: option, ElDrawer: drawer, ElAlert: defineComponent({ props: ['title'], setup(props, { slots }) { return () => h('div', [props.title, slots.default?.()]) } }), ElForm: box, ElFormItem: box, ElEmpty: box, ElSegmented: box, ElSkeleton: box, ElTag: box, ElMessage: { error: vi.fn(), warning: vi.fn(), success: vi.fn() }, ElMessageBox: { confirm: vi.fn().mockResolvedValue('confirm') } }
 })
 const editedBody = vi.hoisted(() => vi.fn())
-vi.mock('../components/BodyEditor.vue', async () => { const { defineComponent, h } = await import('vue'); return { default: defineComponent({ props: ['modelValue'], setup(props, { expose }) { expose({ getContent: () => editedBody() ?? props.modelValue, hasChanges: () => false, isUploading: () => false, focusSection() {}, insertCase() {} }); return () => h('div', { 'data-editor': '' }, props.modelValue) } }) } })
+const imageResolver = vi.hoisted(() => ({ resolve: undefined as undefined | ((source: string) => Promise<string>) }))
+vi.mock('../components/BodyEditor.vue', async () => { const { defineComponent, h, watchEffect } = await import('vue'); return { default: defineComponent({ props: ['modelValue', 'resolveImage'], setup(props, { expose }) { watchEffect(() => { imageResolver.resolve = props.resolveImage }); expose({ getContent: () => editedBody() ?? props.modelValue, hasChanges: () => false, isUploading: () => false, focusSection() {}, insertCase() {} }); return () => h('div', { 'data-editor': '' }, props.modelValue) } }) } })
 vi.mock('../components/layout/SplitPane.vue', async () => { const { defineComponent, h } = await import('vue'); return { default: defineComponent({ setup(_, { slots }) { return () => h('div', [slots.start?.(), slots.end?.()]) } }) } })
 vi.mock('../components/preview/PreviewPane.vue', async () => { const { defineComponent, h } = await import('vue'); return { default: defineComponent({ props: ['verifyState','html'], setup(props, { slots }) { return () => h('div', { 'data-preview-state': props.verifyState }, [props.html, slots.actions?.()]) } }) } })
 vi.mock('../components/ManualYiyiSend.vue', async () => { const { defineComponent, h } = await import('vue'); return { default: defineComponent({ setup(_, { expose }) { expose({ show: sendShowMock }); return () => h('div', { 'data-manual-send': '' }) } }) } })
@@ -28,9 +29,45 @@ let host: HTMLDivElement, app: ReturnType<typeof createApp>
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); await nextTick() }
 function button(label: string) { const found = [...host.querySelectorAll('button')].find(item => item.getAttribute('aria-label') === label || item.textContent?.trim() === label); if (!found) throw new Error('Button missing: ' + label); return found }
 async function mount(permissions = ['fire.content.edit','fire.content.publish'], recoveryKey = 'fire-test:org1:editor') { host = document.createElement('div'); document.body.append(host); app = createApp(ContentView, { permissions, refreshSession, recoveryKey }); app.mount(host); await flush(); ([...host.querySelectorAll('button')].find(item => item.textContent?.startsWith('内容列表')) as HTMLButtonElement).click(); await flush() }
-beforeEach(() => { vi.stubGlobal('innerWidth', 1920); vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1888); vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} }); apiMock.mockReset(); sendShowMock.mockReset(); apiMock.mockImplementation(async (path: string, options?: RequestInit) => path.split('?')[0] === '/articles' && !options ? { items: [draft, { ...draft, id: 'article-b', title: '检查消防通道' }] } : { ...draft, revision: 2 }) })
+beforeEach(() => { refreshSession.mockReset().mockResolvedValue(undefined); vi.stubGlobal('innerWidth', 1920); vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1888); vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} }); apiMock.mockReset(); sendShowMock.mockReset(); apiMock.mockImplementation(async (path: string, options?: RequestInit) => path.split('?')[0] === '/articles' && !options ? { items: [draft, { ...draft, id: 'article-b', title: '检查消防通道' }] } : { ...draft, revision: 2 }) })
 afterEach(() => { sessionStorage.clear(); editedBody.mockReset(); app?.unmount(); host?.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers() })
 describe('content workflow preserves business operations', () => {
+  it('renews historical image access without resetting unsaved content', async () => {
+    await mount()
+    ;(host.querySelector('.article-item') as HTMLButtonElement).click(); await flush()
+    const title = host.querySelector('[aria-label="文章标题"]') as HTMLInputElement
+    title.value = '保留未保存标题'; title.dispatchEvent(new Event('input', { bubbles: true })); await flush()
+    const source = '/api/fire/admin/v1/article-media/' + 'a'.repeat(32)
+    const url = location.origin + '/api/fire/files/' + 'b'.repeat(43)
+    apiMock.mockResolvedValueOnce({ previewUrl: url, expiresAt: '2099-01-01T00:00:00Z' })
+    expect(imageResolver.resolve).toBeTypeOf('function')
+    expect(await imageResolver.resolve!(source)).toBe(url)
+    expect(refreshSession).toHaveBeenCalledWith('image')
+    expect(apiMock).toHaveBeenLastCalledWith('/articles/article-a/image-preview', { method: 'POST', body: JSON.stringify({ source }) })
+    expect(title.value).toBe('保留未保存标题')
+    expect(apiMock.mock.calls.some(([, options]) => options?.method === 'PUT')).toBe(false)
+  })
+
+  it('does not issue an image grant when the authenticated account or organization has changed', async () => {
+    await mount()
+    ;(host.querySelector('.article-item') as HTMLButtonElement).click(); await flush()
+    refreshSession.mockRejectedValueOnce(new Error('当前登录账号或单位已改变'))
+    await expect(imageResolver.resolve!('/api/fire/admin/v1/article-media/' + 'a'.repeat(32))).rejects.toThrow('单位已改变')
+    expect(apiMock.mock.calls.some(([path]) => path.endsWith('/image-preview'))).toBe(false)
+  })
+
+  it('refreshes an expired file source before requesting a replacement without rewriting the editor', async () => {
+    const old = location.origin + '/api/fire/files/' + 'a'.repeat(43), fresh = location.origin + '/api/fire/files/' + 'b'.repeat(43)
+    const article = { ...draft, content: '<p>保留正文</p><img src="' + old + '">' }
+    apiMock.mockResolvedValueOnce({ items: [article], hasMore: false })
+    await mount()
+    ;(host.querySelector('.article-item') as HTMLButtonElement).click(); await flush()
+    apiMock.mockResolvedValueOnce({ ...article, content: '<p>保留正文</p><img src="' + fresh + '">' }).mockResolvedValueOnce({ previewUrl: fresh })
+    expect(await imageResolver.resolve!(old)).toBe(fresh)
+    expect(apiMock).toHaveBeenLastCalledWith('/articles/article-a/image-preview', { method: 'POST', body: JSON.stringify({ source: fresh }) })
+    expect(host.querySelector('[data-editor]')?.textContent).toContain(old)
+  })
+
   it('restores a blocked new draft after reload for the same editor without posting it again', async () => {
     const body = '<p><a href="https://example.test/guide">指南</a></p><img src="/api/fire/admin/v1/article-media/' + 'a'.repeat(32) + '">'
     await mount()

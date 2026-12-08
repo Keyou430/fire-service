@@ -13,11 +13,11 @@ import ArticleKindPicker from '../components/content/ArticleKindPicker.vue'
 import PreviewPane from '../components/preview/PreviewPane.vue'
 import BodyEditor from '../components/BodyEditor.vue'
 import ManualYiyiSend from '../components/ManualYiyiSend.vue'
-import { api, json, type Article, type ArticlePage, type ArticleInput } from '../api'
+import { api, json, type Article, type ArticlePage, type ArticleInput, type ImagePreview } from '../api'
 import { editorImages, dateText, minuteInShanghai } from '../schedule'
 import { createOperationId } from '../operationId'
 import { readNewDraftCopies, type NewDraftCopy } from '../newDraftRecovery'
-import { sanitizePreview } from '../preview/sanitize'
+import { isFileGrant, sanitizePreview } from '../preview/sanitize'
 const publicationLabels = { draft: '草稿', scheduled: '待发布', published: '已发布' }
 const props = defineProps<{ permissions: string[]; initialArticleId?: string; refreshSession: (purpose?: 'edit' | 'image') => Promise<void>; recoveryKey: string }>()
 const creationId = ref(''), localCopies = shallowRef<NewDraftCopy[]>([])
@@ -85,6 +85,25 @@ const notice = computed(() => publicationRefreshError.value || actionFailure.val
 async function runSave() { saveAttempted.value = true; activeAction.value = 'save'; actionFailure.value = ''; try { await save() } finally { activeAction.value = '' } }
 async function runPublication(action: 'publish' | 'schedule' | 'cancel-publication' | 'withdraw') { activeAction.value = action; actionFailure.value = ''; try { await changePublication(action) } finally { activeAction.value = '' } }
 async function chooseArticle(item: Article) { if (!await canLeave()) return; select(item); listOpen.value = false; if (focused.value) toggleFocus(); if (!narrowProperties.value) propertiesCollapsed.value = false; changeSplitMode('split') }
+async function resolveArticleImage(source: string): Promise<string> {
+  const item = current.value, generation = editorGeneration.value
+  if (!item) throw new Error('请先保存文章后重新加载图片')
+  const unchanged = () => !disposed && generation === editorGeneration.value && current.value?.id === item.id
+  await props.refreshSession('image')
+  if (!unchanged()) throw new Error('当前文章已切换，请重新加载图片')
+  if (isFileGrant(source)) {
+    // 限时地址可能已被清理。只取新地址，不 select()，保留正在编辑的标题和正文。
+    const latest = await api<Article>('/articles/' + item.id)
+    if (!unchanged() || latest.revision !== item.revision || latest.publicationVersion !== item.publicationVersion) throw new Error('文章版本已变化，请核对内容列表后重新加载图片')
+    const sources = (html: string) => [...sanitizePreview(html).querySelectorAll('img')].map(img => img.getAttribute('src'))
+    const index = sources(item.content).indexOf(source), fresh = sources(latest.content)[index]
+    if (!fresh) throw new Error('图片引用已变化，请核对内容列表后重新加载图片')
+    source = fresh
+  }
+  const result = await api<ImagePreview>('/articles/' + item.id + '/image-preview', json('POST', { source }))
+  if (!unchanged()) throw new Error('当前文章已切换，请重新加载图片')
+  return result.previewUrl
+}
 onMounted(() => { if (workspaceElement.value) { workspaceWidth.value = workspaceElement.value.clientWidth; workspaceObserver = new ResizeObserver(entries => { workspaceWidth.value = entries[0]?.contentRect.width || 0 }); workspaceObserver.observe(workspaceElement.value) } window.addEventListener('resize', updateViewport) })
 onBeforeUnmount(() => { disposed = true; clearInterval(publicationTimer); listGeneration++; workspaceObserver?.disconnect(); window.removeEventListener('resize', updateViewport); previewRequest++ })
 const editable = computed(() => categoryChosen.value && !busy.value && props.permissions.includes('fire.content.edit') && (!current.value || current.value.status === 'draft'))
@@ -275,7 +294,7 @@ defineExpose({ canLeave })
             <section class="editor-workspace" aria-label="文章编辑工作区">
               <div v-if="!categoryChosen" class="category-gate"><div><h2>先选择文章分类</h2><p class="muted">选定分类后填写标题和正文；保存前不会创建后台记录。</p><ArticleKindPicker :disabled="!permissions.includes('fire.content.edit')" disabled-reason="当前身份没有内容编辑权限" @choose="chooseKind" /></div></div>
               <div v-else class="body-workspace">
-                <BodyEditor ref="bodyEditor" :model-value="form.content" :reset-key="editorGeneration" :refresh-image-session="() => refreshSession('image')" :disabled="!editable" :disabled-reason="editReason" :max-image-bytes="10 * 1024 * 1024" @error="ElMessage.error" @preview="previewHtml = $event" @change="markEdited" @cursor-section="cursorSection = $event">
+                <BodyEditor ref="bodyEditor" :article-id="current?.id" :model-value="form.content" :reset-key="editorGeneration" :refresh-image-session="() => refreshSession('image')" :resolve-image="resolveArticleImage" :disabled="!editable" :disabled-reason="editReason" :max-image-bytes="10 * 1024 * 1024" @error="ElMessage.error" @preview="previewHtml = $event" @change="markEdited" @cursor-section="cursorSection = $event">
                   <template v-if="splitMode === 'start-only'" #actions><div class="editor-pane-actions"><el-button text @click="toggleFocus">{{ focused ? '展开工作台' : '查看预览' }}</el-button><el-button v-if="!narrowEditor" text @click="togglePreview">预览全屏</el-button></div></template>
                 </BodyEditor>
                 <CaseOutline v-show="previewHtml.includes('<h2')" :html="previewHtml" :disabled="!editable" :disabled-reason="editReason" @focus="bodyEditor?.focusSection($event)" @insert="bodyEditor?.insertCase()" />

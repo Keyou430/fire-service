@@ -7,11 +7,11 @@ import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
 import { TextSelection } from '@tiptap/pm/state'
 import { caseTemplate } from '../caseTemplate'
-import { isPermanentImage } from '../preview/sanitize'
+import { isFileGrant, isPermanentImage } from '../preview/sanitize'
 import { api, type MediaView } from '../api'
 import { attachmentCount, attachmentLimitMessage, loadArticleContent, singleAttachment } from '../singleAttachment'
 
-const props = defineProps<{ modelValue: string; resetKey?: number; disabled?: boolean; disabledReason?: string; maxImageBytes?: number; refreshImageSession?: () => Promise<void> }>()
+const props = defineProps<{ modelValue: string; resetKey?: number; articleId?: string; disabled?: boolean; disabledReason?: string; maxImageBytes?: number; refreshImageSession?: () => Promise<void>; resolveImage?: (source: string) => Promise<string> }>()
 const emit = defineEmits<{ error: [message: string]; preview: [html: string]; change: []; 'cursor-section': [index: number] }>()
 let previewTimer: ReturnType<typeof setTimeout> | undefined, maximumTimer: ReturnType<typeof setTimeout> | undefined
 let lastLength = props.modelValue.length
@@ -28,28 +28,76 @@ const failedImage = ref<HTMLImageElement | null>(null)
 const checkingImage = ref(false), imageSessionError = ref('')
 let uploadedImage: { path: string; file: File; objectUrl?: string } | undefined
 const localDisplays = new Set<HTMLImageElement>()
+const serverDisplays = new Set<HTMLImageElement>()
+// 编辑区与预览区各有图片节点；分别记录失败，不能让一处成功清掉另一处的重试入口。
+const pendingImages = new Map<HTMLImageElement, symbol>()
+const failedImages = new Map<HTMLImageElement, string>()
+let attemptedImages = new WeakSet<HTMLImageElement>()
 const usingLocalImage = ref(false)
 function clearLocalDisplays() {
   for (const img of localDisplays) img.removeAttribute('srcset')
   localDisplays.clear()
   usingLocalImage.value = false
 }
+function updateImageFailure(img?: HTMLImageElement, message = '') {
+  if (img) failedImages.set(img, message)
+  for (const node of failedImages.keys()) if (!node.isConnected) failedImages.delete(node)
+  const latest = [...failedImages.entries()].at(-1)
+  failedImage.value = latest?.[0] ?? null
+  imageSessionError.value = latest?.[1] ?? ''
+}
+function clearImageRecovery() {
+  for (const img of serverDisplays) img.removeAttribute('srcset')
+  serverDisplays.clear()
+  attemptedImages = new WeakSet()
+  pendingImages.clear(); failedImages.clear()
+  failedImage.value = null; imageSessionError.value = ''; checkingImage.value = false
+}
 function forgetImage() {
   clearLocalDisplays()
+  clearImageRecovery()
   if (uploadedImage?.objectUrl) URL.revokeObjectURL(uploadedImage.objectUrl)
   uploadedImage = undefined
   failedImage.value = null
   imageSessionError.value = ''
+  checkingImage.value = false
+}
+async function loadServerImage(img: HTMLImageElement, source: string, generation: number | undefined) {
+  const articleId = props.articleId, ticket = Symbol()
+  const unchanged = () => generation === props.resetKey && articleId === props.articleId && img.isConnected && img.getAttribute('src') === source
+  pendingImages.set(img, ticket)
+  checkingImage.value = true; imageSessionError.value = ''
+  try {
+    const url = await props.resolveImage!(source)
+    if (!unchanged()) return
+    if (!isFileGrant(url)) throw new Error('图片备用地址无效，请重新打开文章后重试')
+    // srcset 只替换当前显示，不把短时凭据写进编辑器或保存的正文。
+    img.srcset = url
+    serverDisplays.add(img)
+  } catch (error) {
+    if (unchanged()) updateImageFailure(img, (error as Error).message)
+  } finally {
+    if (pendingImages.get(img) === ticket) pendingImages.delete(img)
+    if (generation === props.resetKey && articleId === props.articleId) checkingImage.value = pendingImages.size > 0
+  }
 }
 function imageResult(event: Event) {
   const img = event.target
   if (!(img instanceof HTMLImageElement)) return
   if (event.type === 'load') {
-    if (failedImage.value === img && !localDisplays.has(img)) failedImage.value = null
+    if (!localDisplays.has(img)) { failedImages.delete(img); updateImageFailure() }
     return
   }
-  failedImage.value = img
-  if (!uploadedImage || img.getAttribute('src') !== uploadedImage.path || img.srcset || !URL.createObjectURL) return
+  updateImageFailure(img)
+  const source = img.getAttribute('src')
+  if (!uploadedImage || source !== uploadedImage.path || !URL.createObjectURL) {
+    if (source && props.resolveImage && !attemptedImages.has(img)) {
+      attemptedImages.add(img)
+      void loadServerImage(img, source, props.resetKey)
+    }
+    return
+  }
+  if (img.srcset) return
   // srcset 只供浏览器临时显示。编辑器保存的 src 始终指向服务器已接受的附件。
   uploadedImage.objectUrl ??= URL.createObjectURL(uploadedImage.file)
   for (const previous of localDisplays) if (!previous.isConnected) localDisplays.delete(previous)
@@ -58,22 +106,26 @@ function imageResult(event: Event) {
   usingLocalImage.value = true
 }
 async function retryImage() {
-  const img = failedImage.value, src = img?.getAttribute('src'), generation = props.resetKey
+  const img = failedImage.value, src = img?.getAttribute('src'), generation = props.resetKey, articleId = props.articleId
   if (!img?.isConnected || !src || checkingImage.value) return
   checkingImage.value = true; imageSessionError.value = ''
   try {
+    if (props.resolveImage && !localDisplays.has(img)) {
+      await loadServerImage(img, src, generation)
+      return
+    }
     if (!isPermanentImage(src) && props.refreshImageSession) await props.refreshImageSession()
     // 身份核验期间可能已切换文章，只重载原节点。
-    if (generation !== props.resetKey || !img.isConnected || img.getAttribute('src') !== src) return
+    if (generation !== props.resetKey || articleId !== props.articleId || !img.isConnected || img.getAttribute('src') !== src) return
     clearLocalDisplays()
     img.setAttribute('src', src)
   } catch (error) {
-    if (generation !== props.resetKey || !img.isConnected) return
+    if (generation !== props.resetKey || articleId !== props.articleId || !img.isConnected) return
     const failure = error as { status?: number; errorKey?: string; message?: string }
-    imageSessionError.value = failure.status === 401 || failure.errorKey === 'login_required'
+    updateImageFailure(img, failure.status === 401 || failure.errorKey === 'login_required'
       ? '登录已失效。请在新标签页从数管登录同一账号和单位，再返回重新加载图片。'
-      : failure.message || '图片读取身份核验失败，请稍后重试。'
-  } finally { checkingImage.value = false }
+      : failure.message || '图片读取身份核验失败，请稍后重试。')
+  } finally { if (generation === props.resetKey && articleId === props.articleId) checkingImage.value = pendingImages.size > 0 }
 }
 watch(attachments, count => { if (!count) forgetImage() })
 onBeforeUnmount(forgetImage)
@@ -92,18 +144,18 @@ const editor = useEditor({
   editorProps: { attributes: { 'aria-label': '资讯正文', role: 'textbox', 'aria-multiline': 'true' } },
 })
 watch(editor, instance => { attachments.value = instance ? attachmentCount(instance.state.doc) : 0 }, { flush: 'sync' })
-watch(() => [props.modelValue, props.resetKey] as const, ([value]) => {
+watch(() => [props.modelValue, props.resetKey, props.articleId] as const, ([value, , articleId], [, , previousArticleId]) => {
   clearPreview()
   const instance = editor.value
   instance?.chain().setMeta(loadArticleContent, true).setContent(value, { emitUpdate: false }).run()
   attachments.value = instance ? attachmentCount(instance.state.doc) : 0
-  // 保存成功也会重载正文。只要新修订仍引用同一个上传文件，就保留它供读图失败时预览。
+  // 同篇文章保存或首次创建成功时保留本机预览；切换文章必须清理，即使引用相同媒体。
   const path = uploadedImage?.path
   let stillReferenced = false
   if (path) instance?.state.doc.descendants(node => {
     if (node.type.name === 'image' && node.attrs.src === path) stillReferenced = true
   })
-  if (stillReferenced) { clearLocalDisplays(); failedImage.value = null }
+  if (stillReferenced && (!previousArticleId || previousArticleId === articleId)) { clearLocalDisplays(); clearImageRecovery() }
   else forgetImage()
   changed.value = false; lastLength = value.length; emit('preview', value); emit('cursor-section', -1)
 })

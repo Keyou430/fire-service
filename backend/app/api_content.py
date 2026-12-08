@@ -64,6 +64,16 @@ def preview_article(article_id: str, request: Request, identity=Depends(require_
     return {"data": result}
 
 
+@router.post("/api/fire/admin/v1/articles/{article_id}/image-preview", response_model=s.Envelope[s.ImagePreviewView])
+def preview_article_image(article_id: str, data: s.ImagePreviewInput, request: Request,
+                          identity=Depends(require_any_permission("fire.content.edit", "fire.content.publish", "fire.content.send")), db=Depends(get_db)):
+    item = content.get_article(db, article_id, identity.organization)
+    result = media.article_image_preview(db, request.app.state.settings, item, data.source,
+                                        published=not admin_articles.can_manage(identity))
+    db.commit()
+    return {"data": result}
+
+
 @router.post("/api/fire/admin/v1/articles/{article_id}/publish", response_model=s.Envelope[s.ArticleView])
 def publish_article(article_id: str, data: s.PublicationInput, request: Request, identity=Depends(require_permission("fire.content.publish")), db=Depends(get_db)):
     result = content.view(db, content.publish(db, request.app.state.settings, identity, article_id, data))

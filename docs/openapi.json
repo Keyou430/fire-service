@@ -324,6 +324,55 @@
         }
       }
     },
+    "/api/fire/admin/v1/articles/{article_id}/image-preview": {
+      "post": {
+        "summary": "Preview Article Image",
+        "operationId": "preview_article_image_api_fire_admin_v1_articles__article_id__image_preview_post",
+        "parameters": [
+          {
+            "name": "article_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Article Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImagePreviewInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ImagePreviewView_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/fire/admin/v1/articles/{article_id}/publish": {
       "post": {
         "summary": "Publish Article",
@@ -687,6 +736,22 @@
                 "schema": {
                   "$ref": "#/components/schemas/Envelope_ArticlePage_"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/fire/v1/employee-session": {
+      "post": {
+        "summary": "Exchange",
+        "operationId": "exchange_api_fire_v1_employee_session_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           }
@@ -2994,6 +3059,24 @@
         ],
         "title": "Envelope[IdentityView]"
       },
+      "Envelope_ImagePreviewView_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "default": 200
+          },
+          "data": {
+            "$ref": "#/components/schemas/ImagePreviewView"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Envelope[ImagePreviewView]"
+      },
       "Envelope_IntegrationView_": {
         "properties": {
           "code": {
@@ -3419,6 +3502,41 @@
           "csrfToken"
         ],
         "title": "IdentityView"
+      },
+      "ImagePreviewInput": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Source"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source"
+        ],
+        "title": "ImagePreviewInput"
+      },
+      "ImagePreviewView": {
+        "properties": {
+          "previewUrl": {
+            "type": "string",
+            "title": "Previewurl"
+          },
+          "expiresAt": {
+            "type": "string",
+            "title": "Expiresat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "previewUrl",
+          "expiresAt"
+        ],
+        "title": "ImagePreviewView"
       },
       "IntegrationView": {
         "properties": {

@@ -7,14 +7,14 @@ vi.mock('../api', () => ({ api: mediaApi }))
 vi.mock('element-plus', async importOriginal => { const actual = await importOriginal<typeof import('element-plus')>(); return { ...actual, ElMessageBox: messageBoxes } })
 import BodyEditor from './BodyEditor.vue'
 import type { Editor } from '@tiptap/vue-3'
-type EditorApi = { insertCase(): Promise<void>; getContent(): string; isUploading(): boolean }
+type EditorApi = { insertCase(): Promise<void>; getContent(): string; isUploading(): boolean; imageResult(event: Event): void }
 let app: ReturnType<typeof createApp>, host: HTMLDivElement, previews: string[], errors: string[]
-let editorState: { modelValue: string; resetKey: number; disabled: boolean }
-async function mount(initial = '<p></p>', refreshImageSession?: () => Promise<void>) {
+let editorState: { modelValue: string; resetKey: number; disabled: boolean; articleId?: string }
+async function mount(initial = '<p></p>', refreshImageSession?: () => Promise<void>, resolveImage?: (source: string) => Promise<string>) {
   previews = []; errors = []; editorState = reactive({ modelValue: initial, resetKey: 0, disabled: false })
   host = document.createElement('div'); document.body.append(host)
   let instance!: EditorApi
-  app = createApp({ render: () => h(BodyEditor, { ...editorState, refreshImageSession, ref: (value: unknown) => { instance = value as EditorApi }, onPreview: (value: string) => previews.push(value), onError: (value: string) => errors.push(value) }) })
+  app = createApp({ render: () => h(BodyEditor, { ...editorState, refreshImageSession, resolveImage, ref: (value: unknown) => { instance = value as EditorApi }, onPreview: (value: string) => previews.push(value), onError: (value: string) => errors.push(value) }) })
   app.mount(host); await nextTick(); return instance
 }
 function linkButton() { const button = [...host.querySelectorAll('button')].find(value => value.textContent?.trim() === '链接'); if (!button) throw new Error('Link button missing'); return button }
@@ -87,6 +87,79 @@ describe('link editing dialog', () => {
     editorState.disabled = true; await nextTick()
     confirm({ value: 'https://new.example.test/read', action: 'confirm' }); await nextTick(); await nextTick()
     expect(editor.getContent()).toBe(original); expect(errors).toEqual([])
+  })
+})
+
+describe('historical image recovery', () => {
+  const source = '/api/fire/admin/v1/article-media/' + 'a'.repeat(32)
+  const grant = location.origin + '/api/fire/files/' + 'b'.repeat(43)
+  const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); await nextTick() }
+
+  it('loads a failed historical image through a scoped URL without changing saved content', async () => {
+    const resolve = vi.fn().mockResolvedValue(grant)
+    const editor = await mount('<p>历史正文</p><img src="' + source + '">', undefined, resolve)
+    const img = host.querySelector<HTMLImageElement>('.tiptap img')!, original = editor.getContent()
+    img.dispatchEvent(new Event('error')); await flush()
+    expect(resolve).toHaveBeenCalledWith(source)
+    expect(img.srcset).toBe(grant)
+    img.dispatchEvent(new Event('load')); await flush()
+    expect(host.textContent).not.toContain('重新加载图片')
+    expect(editor.getContent()).toBe(original)
+    expect(editor.getContent()).not.toContain('/api/fire/files/')
+    expect(mediaApi).not.toHaveBeenCalled()
+  })
+
+  it('renews a failed fallback only after an explicit retry and releases display overrides', async () => {
+    const latest = location.origin + '/api/fire/files/' + 'c'.repeat(43)
+    const resolve = vi.fn().mockResolvedValueOnce(grant).mockResolvedValue(latest)
+    await mount('<img src="' + source + '">', undefined, resolve)
+    const img = host.querySelector<HTMLImageElement>('.tiptap img')!
+    img.dispatchEvent(new Event('error')); await flush()
+    img.dispatchEvent(new Event('error')); await flush()
+    expect(resolve).toHaveBeenCalledTimes(1)
+    const retry = [...host.querySelectorAll('button')].find(button => button.textContent?.trim() === '重新加载图片')!
+    retry.click(); await flush()
+    expect(img.srcset).toBe(latest)
+    expect(resolve).toHaveBeenCalledTimes(2)
+    editorState.modelValue = '<p>另一篇</p>'; editorState.resetKey++; await flush()
+    expect(img.hasAttribute('srcset')).toBe(false)
+  })
+
+  it('ignores a delayed image response after switching articles', async () => {
+    let finish!: (url: string) => void
+    const resolve = vi.fn().mockReturnValue(new Promise<string>(value => { finish = value }))
+    await mount('<img src="' + source + '">', undefined, resolve)
+    host.querySelector('.tiptap img')!.dispatchEvent(new Event('error')); await flush()
+    expect(resolve).toHaveBeenCalledWith(source)
+    editorState.modelValue = '<p>另一篇</p><img src="/api/fire/admin/v1/article-media/' + 'd'.repeat(32) + '">'; editorState.resetKey++; await flush()
+    finish(grant); await flush()
+    expect(host.querySelector<HTMLImageElement>('.tiptap img')!.srcset).toBe('')
+  })
+
+  it('rejects an untrusted fallback URL instead of displaying it', async () => {
+    await mount('<img src="' + source + '">', undefined, vi.fn().mockResolvedValue('https://outside.test/image.png'))
+    const img = host.querySelector<HTMLImageElement>('.tiptap img')!
+    img.dispatchEvent(new Event('error')); await flush()
+    expect(img.srcset).toBe('')
+    expect(host.textContent).toContain('图片备用地址无效')
+  })
+
+  it.each(['success-first', 'failure-first'])('keeps the remaining image failure (%s)', async order => {
+    let rejectFirst!: (error: Error) => void, finishSecond!: (url: string) => void
+    const resolve = vi.fn().mockReturnValueOnce(new Promise<string>((_, reject) => { rejectFirst = reject }))
+      .mockReturnValueOnce(new Promise<string>(done => { finishSecond = done }))
+    const editor = await mount('<img src="' + source + '">', undefined, resolve)
+    const original = host.querySelector<HTMLImageElement>('.tiptap img')!
+    const preview = document.createElement('img'); preview.src = source; host.append(preview)
+    preview.addEventListener('error', event => editor.imageResult(event))
+    preview.addEventListener('load', event => editor.imageResult(event))
+    original.dispatchEvent(new Event('error')); preview.dispatchEvent(new Event('error')); await flush()
+    if (order === 'failure-first') { rejectFirst(new Error('服务器原图暂不可用')); await flush() }
+    finishSecond(grant); await flush(); preview.dispatchEvent(new Event('load')); await flush()
+    if (order === 'success-first') { rejectFirst(new Error('服务器原图暂不可用')); await flush() }
+    expect(host.textContent).toContain('服务器原图暂不可用')
+    const retry = [...host.querySelectorAll('button')].find(button => button.textContent?.trim() === '重新加载图片')
+    expect(retry).toBeDefined(); expect(retry!.disabled).toBe(false)
   })
 })
 
@@ -206,6 +279,19 @@ describe('single image or video attachment', () => {
     const other = host.querySelector<HTMLImageElement>('.tiptap img')!
     other.dispatchEvent(new Event('error')); await nextTick()
     expect(other.srcset).toBe('')
+  })
+  it('releases the selected local file when a different article references the same media', async () => {
+    const revoke = vi.fn()
+    vi.stubGlobal('URL', class extends URL { static createObjectURL = () => 'blob:article-a'; static revokeObjectURL = revoke })
+    mediaApi.mockResolvedValue(uploaded)
+    const editor = await mount(); editorState.articleId = 'article-a'; await nextTick()
+    await select('图片', [imageFile()])
+    host.querySelector('.tiptap img')!.dispatchEvent(new Event('error')); await nextTick()
+    editorState.modelValue = editor.getContent(); editorState.articleId = 'article-b'; editorState.resetKey++; await nextTick()
+    expect(revoke).toHaveBeenCalledWith('blob:article-a')
+    const img = host.querySelector<HTMLImageElement>('.tiptap img')!
+    img.dispatchEvent(new Event('error')); await nextTick()
+    expect(img.srcset).toBe('')
   })
   it.each([['图片', image], ['视频', video]])('locks both entries for an existing %s and rejects a forged change event', async (_kind, html) => {
     const editor = await mount('<p>已存正文</p>' + html), original = editor.getContent()

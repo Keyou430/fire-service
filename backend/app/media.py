@@ -120,6 +120,33 @@ def article_html(db, settings, article, html):
     return html, image_expiry
 
 
+def article_image_preview(db, settings, article, source, published=False):
+    revision = article.published_revision if published else article.revision
+    if revision is None or (published and article.withdrawn):
+        not_found()
+    version = db.get(m.ArticleRevision, (article.id, revision))
+    source_grant = None
+    match = re.fullmatch(re.escape(settings.public_origin.rstrip("/")) + r"/api/fire/files/([A-Za-z0-9_-]{43})", source)
+    if match:
+        source_grant = db.get(m.FileGrant, hashlib.sha256(match[1].encode()).hexdigest())
+        if not source_grant or source_grant.resource_type not in {"article", "article-preview"} or (source_grant.organization, source_grant.resource_id, source_grant.revision) != (article.organization, article.id, revision):
+            not_found()
+    for media_id in json.loads(version.media_ids):
+        item = db.get(m.Media, media_id)
+        if not item or item.organization != article.organization or item.purpose != "article" or item.media_type != "image/png":
+            continue
+        sources = {"/api/fire/media/" + media_id, "/api/fire/admin/v1/article-media/" + media_id, item.perm_url}
+        if source not in sources and not (source_grant and source_grant.media_id == media_id):
+            continue
+        if not (settings.media_dir / item.storage_key).is_file():
+            raise DomainError(503, "file_unavailable", "服务器原图缺失，请维护人员核对媒体目录或恢复备份")
+        # 只给当前获准读取的文章修订签发随机短时地址，不开放上传目录，也不修改正文。
+        kind = "article" if published else "article-preview"
+        url, expires = grant(db, settings, media_id, article.organization, kind, article.id, revision)
+        return {"previewUrl": url, "expiresAt": expires}
+    not_found()
+
+
 def resolve_grant(db, token):
     item = db.get(m.FileGrant, hashlib.sha256(token.encode()).hexdigest())
     if not item or item.expires_at <= now():
@@ -127,6 +154,9 @@ def resolve_grant(db, token):
     if item.resource_type == "article":
         article = db.get(m.Article, item.resource_id)
         valid = article and article.organization == item.organization and not article.withdrawn and article.published_revision == item.revision
+    elif item.resource_type == "article-preview":
+        article = db.get(m.Article, item.resource_id)
+        valid = article and article.organization == item.organization and article.revision == item.revision
     else:
         version = db.get(m.FloorMap, item.resource_id)
         current = db.get(m.FloorCurrent, (item.organization, version.floor_id)) if version else None

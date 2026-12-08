@@ -78,6 +78,15 @@ class ArticlePage(Contract):
     nextCursor: str | None = None
 
 
+class ImagePreviewInput(Contract):
+    source: str = Field(min_length=1, max_length=2048)
+
+
+class ImagePreviewView(Contract):
+    previewUrl: str
+    expiresAt: str
+
+
 class DailyNews(Contract):
     businessDate: str
     article: ArticleView | None

@@ -12,6 +12,9 @@ export function isPermanentImage(src: string) {
 function isPreviewMedia(src: string) {
   if (media.test(src)) return true
   // 仅发送权限看到的是服务端签发的同源临时文件地址。
+  return isFileGrant(src)
+}
+export function isFileGrant(src: string) {
   return src.startsWith(location.origin + '/') && /^\/api\/fire\/files\/[A-Za-z0-9_-]{43}$/.test(src.slice(location.origin.length))
 }
 // Gray uploads use a different, verified media host; keep this opt-in.
