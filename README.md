@@ -15,7 +15,7 @@
 | [docs](docs/) | 接口、交接、部署、内容库和天气/发送说明 |
 | [tools](tools/README.md) | 保留回归所需的测试辅助器和布局验证工具，非生产身份/渠道 |
 
-数管接入入口：[当前接入契约与验收清单](docs/shuguan-integration-2026-12-03.md)。白大菜体验版读取授权及容器检查见[员工阅读配置](docs/employee-reader-setup.md)。历史交接背景：[消防安全专区交接说明](docs/fire-safety-handover-and-shuguan-integration-2026-12-01.md)。公开整理边界和差异见[代码整理说明](docs/repository-extraction.md)。
+数管接入入口：[当前接入契约与验收清单](docs/shuguan-integration-2026-12-03.md)。数管所需资料：[独立前后端接入资料、资源与验收清单](docs/shuguan-system-requirements-2026-12-04.md)。白大菜体验版读取授权及容器检查见[员工阅读配置](docs/employee-reader-setup.md)。历史交接背景：[消防安全专区交接说明](docs/fire-safety-handover-and-shuguan-integration-2026-12-01.md)。公开整理边界和差异见[代码整理说明](docs/repository-extraction.md)。
 
 内容库的并发发布、版本和媒体引用完整性检查见[内容数据库设计排查](docs/content-database-audit-2026-12-08.md)。新版后端可运行 `python -m app.cli check-content-db` 进行只读检查，不会创建空库或修改内容。
 
