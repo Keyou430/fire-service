@@ -9,3 +9,22 @@ include:
 
 variables:
   APP_NAME: fire-service
+
+# 提前检查继承的镜像变量，只报告缺失名称，不输出凭据。
+check-image-settings:
+  stage: .pre
+  image: $CICD_BUILDER_IMAGE
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "dev"'
+  script:
+    - |
+      python3 - <<'PY'
+      import os
+      import sys
+      required = ("REGISTRY", "HARBOR_USER", "HARBOR_PASS")
+      missing = [key for key in required if not os.environ.get(key)]
+      if missing:
+          print("Missing CI/CD variables: " + ", ".join(missing), file=sys.stderr)
+          sys.exit(1)
+      print("Required image settings are available; credential values are not printed.")
+      PY

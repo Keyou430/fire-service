@@ -4,6 +4,8 @@
 
 ## 1. 打包内容和执行顺序
 
+流水线先执行 `check-image-settings`，检查 `REGISTRY`、`HARBOR_USER`、`HARBOR_PASS` 是否已由项目或组变量提供；只报告缺少的名称，不输出变量值，缺失时不再运行后续耗时任务。
+
 1. 共享组件在 Python builder 中执行 `just lint` 和 `just test`：按 `backend/requirements.lock` 安装依赖、检查依赖和语法、运行后端测试。
 2. 共享组件校验根目录 `Dockerfile` / `justfile`，使用 Buildx 构建 Linux amd64 镜像。
 3. Docker 的 Python builder 阶段创建虚拟环境并安装锁定依赖；Node builder 阶段读取 `packageManager` 指定的 pnpm 版本，运行 `pnpm install --frozen-lockfile`、`pnpm test` 和 `pnpm build`。
