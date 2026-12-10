@@ -10,7 +10,7 @@
 | --- | --- |
 | [admin-web](admin-web/) | Vue 3 管理前端及组件测试，构建产物为 dist |
 | [backend](backend/) | FastAPI API、SQLAlchemy/Alembic、worker 和隔离测试 |
-| [deploy](deploy/) | Nginx 与 systemd 示例，目标域名、端口、目录均须确认 |
+| [deploy](deploy/) | CI 运行参数、Nginx 与 systemd 示例，目标域名、端口、目录均须确认 |
 | [miniprogram](miniprogram/README.md) | 消防分包、专用工具函数、关闭配置示例及宿主接入片段；不是完整小程序 |
 | [docs](docs/) | 接口、交接、部署、内容库和天气/发送说明 |
 | [tools](tools/README.md) | 保留回归所需的测试辅助器和布局验证工具，非生产身份/渠道 |
@@ -32,6 +32,10 @@
 - 邑邑通知按最新文档使用上游后端配置接收人、人工核对后立即发送；界面不再选人/全员或预约发送。服务端JWT和授权单位缺失时关闭发送；核对时自动同步并核验上游正式版，无需逐篇配置绑定。2026-12-03图片两条消息已有用户收件确认，数管目标环境与视频仍待验收。
 - 数管负责可信身份和权威权限；当前默认 MissingIdentity/MissingNotifications/MissingManualYiyi，SSO 占位路由返回 503。这是安全门禁，不提供默认管理员。
 - 当前迁移目标为 **0011_reader_sessions**。API 与单实例 worker 共用同一 FIRE_DATA_DIR；目前仅支持单主机本地 SQLite。
+
+## CI/CD 镜像与部署
+
+已接入公司 `test/cicd` 的 `python-service@1.1.61` 组件：`main` / `dev` 分支执行后端测试，将管理端与后端打为同一镜像并推送 Harbor。当前为仅构建模式（`deploy_strategy: none`），服务器参数确认后可启用 Compose 部署。变量清单、运行参数、持久化和验证步骤见 [GitLab CI/CD 部署说明](docs/gitlab-cicd.md)。
 
 ## 构建与验证
 

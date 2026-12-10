@@ -1,0 +1,11 @@
+# 准备阶段仅测试、构建并推送镜像；确认部署参数后将 none 改为 compose。
+include:
+  - component: $CI_SERVER_FQDN/test/cicd/python-service@1.1.61
+    inputs:
+      deploy_strategy: none
+      enable_release_notes: false
+      staging_branch: dev
+      production_branch: main
+
+variables:
+  APP_NAME: fire-service

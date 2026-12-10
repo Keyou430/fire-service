@@ -1,0 +1,47 @@
+# app 的端口、env_file 和运行时文件由公司组件生成 overlay 注入。
+services:
+  app:
+    image: ${REGISTRY:?请设置镜像仓库前缀}/${APP_NAME:?请设置应用名}:${APP_TAG:?请设置提交镜像标签}
+    restart: unless-stopped
+    environment:
+      FIRE_DATA_DIR: /var/lib/bdc-fire
+    volumes:
+      - fire-data:/var/lib/bdc-fire
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  worker:
+    image: ${REGISTRY:?请设置镜像仓库前缀}/${APP_NAME:?请设置应用名}:${APP_TAG:?请设置提交镜像标签}
+    command: ["python", "-m", "app.worker"]
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    # 1.1.61 平台只给 app 注入 env_file；worker 复用首个文件的已解析路径。
+    # 必须与 .cicd/runtime.yml 的首项保持一致，升级组件时需重新验证此契约。
+    env_file:
+      - path: ${CICD_RUNTIME_ENV_FILE_0_PATH:?请使用公司部署组件或显式指定运行参数文件}
+        format: raw
+        required: true
+    environment:
+      FIRE_DATA_DIR: /var/lib/bdc-fire
+    volumes:
+      - fire-data:/var/lib/bdc-fire
+    healthcheck:
+      disable: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+# 不指定全局卷名：平台以 fire-service / fire-service-staging 隔离两套数据。
+volumes:
+  fire-data:

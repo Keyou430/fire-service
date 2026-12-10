@@ -1,0 +1,19 @@
+# 真实内容通过 environment-scoped GitLab File Variable 提供，不提交凭据。
+# worker 复用第 0 项的解析结果，不能在该项之前增加其他 env_files。
+env_files:
+  - gitlab_key: FIRE_APP_ENV_FILE
+
+# 只在启用员工阅读、邑邑时按部署文档增加对应文件声明。
+secret_files: []
+config_files: []
+
+# 预留端口，正式启用 compose 前须确认服务器端口和入口网关。
+deploy_targets:
+  production:
+    published_ports:
+      - published: 8080
+        target: 8080
+  staging:
+    published_ports:
+      - published: 18080
+        target: 8080
