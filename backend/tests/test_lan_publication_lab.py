@@ -173,7 +173,10 @@ def test_invalid_configuration_is_rejected(config, field, value):
         lab.validate_config(config)
 
 
-def test_prepare_stores_ticket_only_outside_repository(config):
+def test_prepare_stores_ticket_only_outside_repository(config, tmp_path, monkeypatch):
+    # 这里只检查生成文件，不启动 Node；固定查找结果，避免依赖宿主机是否安装 Node。
+    node = tmp_path / "node"
+    monkeypatch.setattr(lab.shutil, "which", lambda executable: str(node) if executable == "node" else None)
     result = lab.prepare(ORIGIN, "127.0.0.0/24", 8767, 1)
     private = json.loads(Path(result["config"]).read_text(encoding="utf-8"))
     assert Path(result["runtime"]).is_relative_to(lab.runtime_root())
@@ -181,6 +184,7 @@ def test_prepare_stores_ticket_only_outside_repository(config):
     assert private["access_token"] in Path(result["accessInstructions"]).read_text(encoding="utf-8")
     firewall = (Path(result["runtime"]) / "enable-firewall.ps1").read_text(encoding="utf-8-sig")
     assert "#Requires -RunAsAdministrator" in firewall
+    assert str(node) in firewall
     assert "-LocalPort 5174" in firewall and "-RemoteAddress '127.0.0.0/24'" in firewall
     assert "Set-NetFirewallProfile" not in firewall
 
