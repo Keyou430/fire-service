@@ -7,6 +7,7 @@
 项目同时引用 `sonar-scan@1.1.61`，使用 `rules: when: never` 关闭服务组件中的 `test` 作业。开发者仍可手动运行后端和管理端测试。
 
 1. `sonar-scan` 在 `main` 和 `dev` 构建前扫描后端、管理端和小程序业务源码。GitLab CI/CD Variables 需提供 `SONAR_HOST_URL` 和 `SONAR_TOKEN`。组件按服务名和 GitLab 项目 ID 使用 Sonar 项目 `fire-service-54`，首次自动建项需要创建项目权限。质量门禁使用 `.cicd/sonar-gate.json` 的平台示例阈值，扫描失败会阻止该流水线构建镜像。
+   小程序样式另由并行的 `wxss-lint` 校验：仅认可 WXSS 的 `rpx` 单位和 `page` 选择器，其他未知单位或选择器仍报错。Sonar 只对 OpenAPI 自动生成的 `admin-web/src/api.generated.ts` 不计算重复率，不排除其代码分析，也不更改门禁阈值。
 2. 共享组件校验根目录 `Dockerfile` / `justfile`，使用 Buildx 构建 Linux amd64 镜像。
 3. Docker 的 Python builder 阶段创建虚拟环境并安装锁定依赖；Node builder 阶段读取 `packageManager` 指定的 pnpm 版本，运行 `pnpm install --frozen-lockfile` 和 `pnpm build`。
 4. pip 从阿里云 PyPI 安装锁定版本；pnpm 和 Corepack 使用 npmmirror，不关闭 TLS 校验。最终 Python runtime 仅复制运行依赖、后端应用/迁移和管理端 dist；管理端由已有 FastAPI 静态托管能力提供，地址为 `/admin/`。

@@ -18,16 +18,16 @@ test:
   rules:
     - when: never
 
-# 仅在 dev 门禁未通过时保存问题位置；不修改门禁结果。
-sonar-scan:
-  after_script:
-    - if [ "$CI_COMMIT_BRANCH" = dev ] && [ "$CI_JOB_STATUS" = failed ] && [ -f .sonar-ci/gate-result.json ]; then python3 .cicd/sonar_locations.py; fi
-  artifacts:
-    access: maintainer
-    paths:
-      - .scannerwork/report-task.txt
-      - .sonar-ci/gate-result.json
-      - .sonar-ci/locations.json
+# 仅替代 Sonar 无法识别 WXSS 的两项检查，其余静态检查仍由 Sonar 负责。
+wxss-lint:
+  stage: .pre
+  image: harbor.wygzc.cn/builder/node:22-alpine
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "dev" || $CI_COMMIT_BRANCH == "main"'
+  script:
+    - cd miniprogram
+    - npm ci --ignore-scripts --no-audit --no-fund
+    - npm run lint:wxss
 
 variables:
   APP_NAME: "fire-service"

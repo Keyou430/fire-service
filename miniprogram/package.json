@@ -2,6 +2,11 @@
   "name": "fire-miniprogram-integration",
   "private": true,
   "scripts": {
-    "test": "node --test tests/*.test.cjs"
+    "test": "node --test tests/*.test.cjs",
+    "lint:wxss": "stylelint \"packageFire/**/*.scss\" \"host-fragments/**/*.scss\""
+  },
+  "devDependencies": {
+    "postcss-scss": "4.0.9",
+    "stylelint": "16.26.1"
   }
 }
