@@ -4,11 +4,11 @@
 
 ## 1. 打包内容和执行顺序
 
-流水线全部使用共享组件提供的任务，不再定义额外的 `check-image-settings`。镜像仓库认证、构建和发布均由组件处理；需要的变量仍须由 GitLab CI/CD Settings 提供。
+项目同时引用 `sonar-scan@1.1.61`，使用 `rules: when: never` 关闭服务组件中的 `test` 作业。开发者仍可手动运行后端和管理端测试。
 
-1. 共享组件在 Python builder 中执行 `just lint` 和 `just test`：按 `backend/requirements.lock` 安装依赖、检查依赖和语法、运行后端测试。
+1. `sonar-scan` 在 `main` 和 `dev` 构建前扫描后端、管理端和小程序业务源码。GitLab CI/CD Variables 需提供 `SONAR_HOST_URL` 和 `SONAR_TOKEN`。组件按服务名和 GitLab 项目 ID 使用 Sonar 项目 `fire-service-54`，首次自动建项需要创建项目权限。质量门禁使用 `.cicd/sonar-gate.json` 的平台示例阈值，扫描失败会阻止该流水线构建镜像。
 2. 共享组件校验根目录 `Dockerfile` / `justfile`，使用 Buildx 构建 Linux amd64 镜像。
-3. Docker 的 Python builder 阶段创建虚拟环境并安装锁定依赖；Node builder 阶段读取 `packageManager` 指定的 pnpm 版本，运行 `pnpm install --frozen-lockfile`、`pnpm test` 和 `pnpm build`。
+3. Docker 的 Python builder 阶段创建虚拟环境并安装锁定依赖；Node builder 阶段读取 `packageManager` 指定的 pnpm 版本，运行 `pnpm install --frozen-lockfile` 和 `pnpm build`。
 4. 最终 Python runtime 仅复制运行依赖、后端应用/迁移和管理端 dist；管理端由已有 FastAPI 静态托管能力提供，地址为 `/admin/`。
 5. 平台将镜像推送为 `$REGISTRY/fire-service:sha-$CI_COMMIT_SHORT_SHA`。标签对应提交短哈希，不是 VERSION 文件中的业务版本。
 6. 组件将镜像传到对应主机：`dev` 自动执行 `transfer-staging` 和 `deploy-staging`；`main` 自动执行 `transfer-production`，随后等待手动执行 `deploy-production`。传输任务会向目标机加载镜像，因此提交前需具备对应环境的 SSH 配置。

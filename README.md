@@ -35,7 +35,7 @@
 
 ## CI/CD 镜像与部署
 
-已按公司 `test/cicd` 的默认消费示例接入 `python-service@1.1.61`，启用 Compose 部署和发布说明。`main` / `dev` 分支执行后端测试，将管理端与后端打为同一镜像并推送 Harbor；`dev` 自动部署测试环境，`main` 的正式部署需手动执行，成功后生成发布说明。Harbor、SSH 和业务运行参数通过 GitLab CI/CD Variables 提供，完整清单、持久化和验证步骤见 [GitLab CI/CD 部署说明](docs/gitlab-cicd.md)。
+已按公司 `test/cicd` 的默认消费示例接入 `python-service@1.1.61`，启用 Compose 部署和发布说明。`main` / `dev` 分支先执行 Sonar 静态扫描，通过质量门禁后将管理端与后端打为同一镜像并推送 Harbor；`dev` 自动部署测试环境，`main` 的正式部署需手动执行，成功后生成发布说明。Harbor、SSH 和业务运行参数通过 GitLab CI/CD Variables 提供，完整清单、持久化和验证步骤见 [GitLab CI/CD 部署说明](docs/gitlab-cicd.md)。
 
 ## 构建与验证
 

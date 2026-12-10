@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "metrics": {
+    "bugs": { "max": 0 },
+    "vulnerabilities": { "max": 0 },
+    "code_smells": { "max": 50 },
+    "duplicated_lines_density": { "max": 3 }
+  }
+}

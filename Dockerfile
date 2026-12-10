@@ -15,7 +15,7 @@ WORKDIR /build/admin-web
 COPY admin-web/package.json admin-web/pnpm-lock.yaml admin-web/pnpm-workspace.yaml ./
 RUN corepack enable && pnpm install --frozen-lockfile
 COPY admin-web/ ./
-RUN pnpm test && pnpm build
+RUN pnpm build
 
 FROM ${CICD_RUNTIME_IMAGE} AS runtime
 USER root

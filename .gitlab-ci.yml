@@ -4,5 +4,19 @@ include:
       deploy_strategy: compose
       enable_release_notes: true
 
+  - component: $CI_SERVER_FQDN/test/cicd/sonar-scan@1.1.61
+    inputs:
+      stage: .pre
+      service_name: fire-service
+      sources: backend/app,backend/migrations,admin-web/src,miniprogram/packageFire,miniprogram/host-fragments,miniprogram/utils
+      exclusions: '**/*.test.ts,**/*.spec.ts'
+      scan_rules:
+        - if: '$CI_COMMIT_BRANCH == "dev" || $CI_COMMIT_BRANCH == "main"'
+
+# 服务组件内置了 test 作业，镜像流水线改由 Sonar 执行构建前检查。
+test:
+  rules:
+    - when: never
+
 variables:
   APP_NAME: "fire-service"

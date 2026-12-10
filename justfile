@@ -2,7 +2,7 @@ set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 
 python := env("PYTHON", "python3")
 
-# 共享组件先执行 lint，再执行 test；依赖以仓库锁文件为准。
+# 保留组件要求的 lint 和 test 入口，供本地按需运行。
 lint:
     {{python}} -m pip install --disable-pip-version-check -r backend/requirements.lock
     {{python}} -m pip check
