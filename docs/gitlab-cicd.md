@@ -50,7 +50,7 @@ Compose 和发布说明已在 CI 入口启用。首次运行前在 GitLab 配齐
 | STAGING_SSH_PORT / PROD_SSH_PORT | Variable，可选 | 默认 22；按实际 SSH 端口填写 |
 | SSH_PRIVATE_KEY_STAGING / SSH_PRIVATE_KEY_PRODUCTION | File | 各环境部署私钥，正式环境限制到受保护分支 |
 | SSH_KNOWN_HOSTS_STAGING / SSH_KNOWN_HOSTS_PRODUCTION | File | 经独立核对的主机指纹；非 22 端口使用对应 host:port 指纹 |
-| FIRE_APP_ENV_FILE | File，分别设置 staging / production 作用域 | 以 `deploy/fire-app.env.example` 为模板填写实际业务环境变量 |
+| FIRE_APP_ENV_FILE | File，分别设置 staging / production 作用域 | 以 `deploy/fire-app.env.example` 为模板填写实际业务环境变量；图片需启用 COS 外部存储 |
 
 默认示例启用了发布说明，还需由平台在 GitLab CI/CD Settings 中提供以下变量；沿用已有有效配置，不在消费仓库重复定义：
 
@@ -67,7 +67,7 @@ Compose 和发布说明已在 CI 入口启用。首次运行前在 GitLab 配齐
 
 ## 4. Compose 服务、数据及运行文件
 
-消费方式遵循默认示例；Dockerfile 和 Compose 保留消防服务必需的管理端构建、后台 worker 和持久化卷。运行 manifest 使用组件默认路径 `.cicd/runtime.yml`；其中 `FIRE_APP_ENV_FILE` 是本项目选择的 File 变量名，符合组件允许自定义 `gitlab_key` 的契约。未使用的 `secret_files` / `config_files` 保留空数组，不引入示例中的占位文件依赖。健康检查使用本项目实际存在的 `/readyz` 和 `/admin/`。
+消费方式遵循默认示例；Dockerfile 和 Compose 保留消防服务必需的管理端构建、后台 worker 和数据库持久化卷。文章图片通过 `POST /v1/api/cosTest/uploadImg` 保存到 COS；`FIRE_MEDIA_STORAGE=cos` 时网关未配置或上传失败会拒绝上传，不会回退到本机图片目录。视频上传接口尚未提供，视频仍使用服务器持久化卷。运行 manifest 使用组件默认路径 `.cicd/runtime.yml`；其中 `FIRE_APP_ENV_FILE` 是本项目选择的 File 变量名，符合组件允许自定义 `gitlab_key` 的契约。未使用的 `secret_files` / `config_files` 保留空数组，不引入示例中的占位文件依赖。`FIRE_APP_ENV_FILE` 至少配置 `FIRE_DATA_DIR`、真实测试访问域名、`FIRE_MEDIA_STORAGE=cos` 和 COS 上传接口地址；Token 仅在网关要求时配置。健康检查使用本项目实际存在的 `/readyz` 和 `/admin/`。
 
 - `app`：平台要求的主服务名，运行 API 并提供管理端。启动命令先执行 `python -m app.cli migrate`，成功后运行单进程 Uvicorn。迁移失败时不启动 API。
 - `worker`：使用同一提交镜像，API 健康后运行 `python -m app.worker`；负责天气监测、后台清理等任务。API 自身已有预约发布循环。

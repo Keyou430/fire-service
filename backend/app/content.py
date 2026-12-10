@@ -155,9 +155,9 @@ def require_media(db, settings, item, revision):
     for media_id in json.loads(version.media_ids):
         media = db.get(m.Media, media_id)
         if (not media or media.organization != item.organization or media.purpose != "article"
-                or not (settings.media_dir / media.storage_key).is_file()):
+                or (not media.perm_url and not (settings.media_dir / media.storage_key).is_file())):
             raise DomainError(409, "publication_media_unavailable", "正文媒体不可用，请核查后重新发布")
-        if media.media_type == "image/png" and (settings.media_dir / media.storage_key).stat().st_size > 5 * 1024 * 1024:
+        if media.media_type == "image/png" and not media.perm_url and (settings.media_dir / media.storage_key).stat().st_size > 5 * 1024 * 1024:
             raise DomainError(422, "yiyi_image_too_large", "最新接口要求正文图片不超过5MB，请重新上传压缩后的图片")
 
 

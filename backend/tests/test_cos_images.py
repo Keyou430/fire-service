@@ -24,7 +24,8 @@ def upload(client):
 
 
 @pytest.fixture
-def gateway(monkeypatch):
+def gateway(monkeypatch, app):
+    app.state.settings = replace(app.state.settings, media_storage="cos", cos_upload_url=UPLOAD, cos_upload_token="test-gateway-only")
     monkeypatch.setenv("FIRE_COS_UPLOAD_URL", UPLOAD)
     monkeypatch.setenv("FIRE_COS_UPLOAD_TOKEN", "test-gateway-only")
     result = {"code": 200, "data": {"permUrl": PERMANENT, "realUrl": "https://example.invalid/temporary"}}
@@ -45,6 +46,7 @@ def test_permanent_image_across_upload_edit_publish_and_reopen(gateway, app, cli
     assert response.status_code == 200
     item = response.json()["data"]
     assert item["previewUrl"] == PERMANENT
+    assert not list(app.state.settings.media_dir.glob("*"))
     draft = client.post(BASE + "/articles", json={"title": "图片", "content": f'<img src="{PERMANENT}">'}).json()["data"]
     assert PERMANENT in draft["content"]
     article_path = BASE + "/articles/" + draft["id"]
@@ -77,10 +79,20 @@ def test_gateway_failure_does_not_create_attachment(gateway, app, client, reply)
     assert not list(app.state.settings.media_dir.glob("*"))
 
 
+def test_cos_mode_rejects_images_without_gateway_and_never_writes_locally(app, client):
+    app.state.settings = replace(app.state.settings, media_storage="cos", cos_upload_url="")
+    response = upload(client)
+    assert response.status_code == 503
+    assert response.json()["errorKey"] == "cos_upload_config"
+    with app.state.database() as db:
+        assert db.scalar(select(models.Media)) is None
+    assert not list(app.state.settings.media_dir.glob("*"))
+
+
 def test_copy_existing_published_image_without_republishing(gateway, app, client, monkeypatch, capsys):
     from app.cli import main
     settings = app.state.settings
-    app.state.settings = replace(settings, cos_upload_url="")
+    app.state.settings = replace(settings, media_storage="local", cos_upload_url="")
     item = upload(client).json()["data"]
     draft = client.post(BASE + "/articles", json={"title": "旧文章", "content": f'<img src="{item["previewUrl"]}">'}).json()["data"]
     published = publish(client, draft).json()["data"]

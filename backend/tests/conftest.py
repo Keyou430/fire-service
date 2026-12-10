@@ -35,7 +35,7 @@ class TestIdentity:
 
 @pytest.fixture
 def app(tmp_path):
-    settings = Settings(data_dir=tmp_path, public_origin="https://fire.example.test")
+    settings = Settings(data_dir=tmp_path, public_origin="https://fire.example.test", media_storage="local")
     migrate(settings)
     identity = TestIdentity()
     application = create_app(settings, Providers(identity=identity, manual_yiyi=MissingConfiguredYiyi()))

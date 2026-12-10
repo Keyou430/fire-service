@@ -3593,7 +3593,10 @@
             "title": "Previewurl"
           },
           "expiresAt": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "title": "Expiresat"
           }
         },

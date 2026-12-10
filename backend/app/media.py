@@ -67,8 +67,19 @@ def store(db, settings, identity, data, purpose):
         raise DomainError(422, "invalid_image", "仅支持大小与像素合规的真实PNG/JPEG图片") from None
     if len(encoded) > settings.max_image_bytes:
         raise DomainError(413, "image_too_large", "图片处理后超过大小限制")
-    perm_url = upload_png(settings, encoded) if purpose == "article" and settings.cos_upload_url else None
-    return store_bytes(db, settings, identity, encoded, purpose, "image/png", width, height, perm_url)
+    # External article images retain only their permanent URL and metadata in SQLite.
+    if purpose == "article" and (settings.media_storage == "cos" or settings.cos_upload_url):
+        if not settings.cos_upload_url:
+            raise DomainError(503, "cos_upload_config", "请先配置图片外部存储上传接口")
+        perm_url = upload_png(settings, encoded)
+        media = m.Media(organization=identity.organization, purpose=purpose,
+                        storage_key="external-" + secrets.token_hex(24), perm_url=perm_url,
+                        sha256=hashlib.sha256(encoded).hexdigest(), media_type="image/png",
+                        width=width, height=height, created_by=identity.subject)
+        db.add(media)
+        db.flush()
+        return media
+    return store_bytes(db, settings, identity, encoded, purpose, "image/png", width, height)
 
 
 def store_bytes(db, settings, identity, encoded, purpose, media_type, width, height, perm_url=None):
@@ -138,6 +149,8 @@ def article_image_preview(db, settings, article, source, published=False):
         sources = {"/api/fire/media/" + media_id, "/api/fire/admin/v1/article-media/" + media_id, item.perm_url}
         if source not in sources and not (source_grant and source_grant.media_id == media_id):
             continue
+        if item.perm_url:
+            return {"previewUrl": item.perm_url, "expiresAt": None}
         if not (settings.media_dir / item.storage_key).is_file():
             raise DomainError(503, "file_unavailable", "服务器原图缺失，请维护人员核对媒体目录或恢复备份")
         # 只给当前获准读取的文章修订签发随机短时地址，不开放上传目录，也不修改正文。

@@ -84,7 +84,7 @@ class ImagePreviewInput(Contract):
 
 class ImagePreviewView(Contract):
     previewUrl: str
-    expiresAt: str
+    expiresAt: str | None
 
 
 class DailyNews(Contract):

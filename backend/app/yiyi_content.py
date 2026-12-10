@@ -189,6 +189,9 @@ def export_draft(db, settings, identity, version):
         media = db.get(m.Media, media_id)
         if not media or media.organization != identity.organization or media.purpose != "article":
             raise DomainError(422, "yiyi_media_unavailable", "正文媒体不存在或不属于当前单位")
+        if media.media_type == "image/png" and media.perm_url:
+            cache[media_id] = media.perm_url
+            return cache[media_id]
         limit = 5 * 1024 * 1024 if media.media_type == "image/png" else 50 * 1024 * 1024 if media.media_type == "video/mp4" else 0
         file = settings.media_dir / media.storage_key
         if not limit or not file.is_file() or file.stat().st_size > limit:

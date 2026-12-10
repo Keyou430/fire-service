@@ -48,7 +48,8 @@ def test_cos_image_can_use_its_owned_local_copy(app, client, saved_image):
         db.get(m.Media, upload["id"]).perm_url = permanent
     response = preview(client, article, permanent)
     assert response.status_code == 200, response.text
-    assert client.get(response.json()["data"]["previewUrl"]).content == png()
+    assert response.json()["data"]["previewUrl"] == permanent
+
 
 
 def test_preview_expires_and_can_be_renewed_without_changing_revision(app, client, saved_image, monkeypatch):

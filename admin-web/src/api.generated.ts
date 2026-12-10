@@ -1431,7 +1431,7 @@ export interface components {
             /** Previewurl */
             previewUrl: string;
             /** Expiresat */
-            expiresAt: string;
+            expiresAt: string | null;
         };
         /** IntegrationView */
         IntegrationView: {

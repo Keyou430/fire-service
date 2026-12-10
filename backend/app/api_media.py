@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, Request, UploadFile, File, Form
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from sqlalchemy import select
 import hashlib
 import re
@@ -16,6 +16,8 @@ manager = require_permission("fire.map.manage")
 
 
 def file_response(settings, item):
+    if item.perm_url:
+        return RedirectResponse(item.perm_url, status_code=307)
     path = settings.media_dir / item.storage_key
     if not path.is_file():
         raise DomainError(503, "file_unavailable", "文件暂不可用，请联系管理员")

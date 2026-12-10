@@ -8,6 +8,7 @@ import os
 class Settings:
     data_dir: Path = field(default_factory=lambda: Path(os.environ.get("FIRE_DATA_DIR", "var")))
     public_origin: str = field(default_factory=lambda: os.environ.get("FIRE_PUBLIC_ORIGIN", "https://not-configured.invalid"))
+    media_storage: str = field(default_factory=lambda: os.environ.get("FIRE_MEDIA_STORAGE", "cos"))
     cos_upload_url: str = field(default_factory=lambda: os.environ.get("FIRE_COS_UPLOAD_URL", ""))
     cos_upload_token: str = field(default_factory=lambda: os.environ.get("FIRE_COS_UPLOAD_TOKEN", ""), repr=False)
     yiyi_config_file: str = field(default_factory=lambda: os.environ.get("FIRE_YIYI_CONFIG_FILE", ""))
