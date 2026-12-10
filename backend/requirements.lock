@@ -1,3 +1,4 @@
+--index-url https://mirrors.aliyun.com/pypi/simple/
 alembic==1.20.1
 annotated-doc==0.0.7
 annotated-types==0.8.0

@@ -18,5 +18,16 @@ test:
   rules:
     - when: never
 
+# 仅在 dev 门禁未通过时保存问题位置；不修改门禁结果。
+sonar-scan:
+  after_script:
+    - if [ "$CI_COMMIT_BRANCH" = dev ] && [ "$CI_JOB_STATUS" = failed ] && [ -f .sonar-ci/gate-result.json ]; then python3 .cicd/sonar_locations.py; fi
+  artifacts:
+    access: maintainer
+    paths:
+      - .scannerwork/report-task.txt
+      - .sonar-ci/gate-result.json
+      - .sonar-ci/locations.json
+
 variables:
   APP_NAME: "fire-service"

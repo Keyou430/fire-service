@@ -1,3 +1,4 @@
+registry: https://registry.npmmirror.com/
 packages:
   - '.'
 allowBuilds:

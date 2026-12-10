@@ -13,6 +13,7 @@ RUN /opt/venv/bin/python -m pip install --no-cache-dir -r requirements.lock \
 FROM ${FIRE_NODE_BUILDER_IMAGE} AS admin-builder
 WORKDIR /build/admin-web
 COPY admin-web/package.json admin-web/pnpm-lock.yaml admin-web/pnpm-workspace.yaml ./
+ENV COREPACK_NPM_REGISTRY=https://registry.npmmirror.com
 RUN corepack enable && pnpm install --frozen-lockfile
 COPY admin-web/ ./
 RUN pnpm build
