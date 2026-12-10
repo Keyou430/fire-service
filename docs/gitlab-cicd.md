@@ -1,16 +1,18 @@
 # GitLab CI/CD 镜像与部署
 
-本项目接入公司 `test/cicd` 的 `python-service@1.1.61` 组件，版本已从 GitLab tag 核实。当前 `.gitlab-ci.yml` 设置 `deploy_strategy: none`：推送到 GitLab 的 `main` 或 `dev` 后，执行测试、镜像构建并推送 Harbor。服务器部署参数确认后再改为 `compose`。提交配置本身不会触发服务器更新。
+本项目按公司 `test/cicd` 的 `examples/python-hello/.gitlab-ci.yml` 默认消费示例配置：`deploy_strategy: compose`、`enable_release_notes: true`，业务变量只保留 `APP_NAME: "fire-service"`。组件固定为已核实的发布版本 `python-service@1.1.61`；示例文件中的旧版本号不用于降级。分支映射使用组件默认值：测试环境为 `dev`，正式环境为 `main`。
 
 ## 1. 打包内容和执行顺序
 
-流水线先执行 `check-image-settings`，检查 `REGISTRY`、`HARBOR_USER`、`HARBOR_PASS` 是否已由项目或组变量提供；只报告缺少的名称，不输出变量值，缺失时不再运行后续耗时任务。
+流水线全部使用共享组件提供的任务，不再定义额外的 `check-image-settings`。镜像仓库认证、构建和发布均由组件处理；需要的变量仍须由 GitLab CI/CD Settings 提供。
 
 1. 共享组件在 Python builder 中执行 `just lint` 和 `just test`：按 `backend/requirements.lock` 安装依赖、检查依赖和语法、运行后端测试。
 2. 共享组件校验根目录 `Dockerfile` / `justfile`，使用 Buildx 构建 Linux amd64 镜像。
 3. Docker 的 Python builder 阶段创建虚拟环境并安装锁定依赖；Node builder 阶段读取 `packageManager` 指定的 pnpm 版本，运行 `pnpm install --frozen-lockfile`、`pnpm test` 和 `pnpm build`。
 4. 最终 Python runtime 仅复制运行依赖、后端应用/迁移和管理端 dist；管理端由已有 FastAPI 静态托管能力提供，地址为 `/admin/`。
 5. 平台将镜像推送为 `$REGISTRY/fire-service:sha-$CI_COMMIT_SHORT_SHA`。标签对应提交短哈希，不是 VERSION 文件中的业务版本。
+6. 组件将镜像传到对应主机：`dev` 自动执行 `transfer-staging` 和 `deploy-staging`；`main` 自动执行 `transfer-production`，随后等待手动执行 `deploy-production`。传输任务会向目标机加载镜像，因此提交前需具备对应环境的 SSH 配置。
+7. 正式部署成功后执行 `prepare-release-notes`、`generate-release-child-config` 和 `trigger-release-child-pipeline`，生成发布说明并进入组件的发布流程。
 
 仅有合并请求或其他分支时，共享组件不会执行上述打包任务；请使用实际的 `main` / `dev` 分支。当前本地分支 `gitlab-main` 对应远端 `main`，不是配置中的发布分支名。
 
@@ -28,15 +30,17 @@
 
 仓库内仅保留项目变量 `APP_NAME: fire-service`。不要在 YAML 中写账号密码或重复定义平台变量。若变量标记为 Protected，运行流水线的分支也必须受保护，否则任务读不到变量。
 
+2026-12-10 的流水线 `#2529` 已取得上述三个变量，但在组件的 `buildx_prepare` 执行 Harbor 登录时返回 `unauthorized`，尚未进入 Dockerfile 构建。按默认示例调整不会修复该认证错误；需由有权限的人员核对实际生效的账号、凭据和变量设置，无需把凭据提交到仓库。
+
 Runner 必须支持公司组件使用的 GitLab Functions / `run:` steps，以及 Docker Buildx；能够访问 GitLab、Harbor、内部 Python/npm 镜像源。基础镜像及工具镜像由平台提供，Python builder/runtime 必须使用兼容的 Python ABI；额外的管理端构建阶段默认使用公司 `harbor.wygzc.cn/builder/node:22-alpine`。
 
 2026-12-09 实查 Harbor 镜像配置：Python builder/runtime 虽标记为 `3.12-slim`，实际均为 Python `3.13.14`；Node builder 为 `22.23.1`。目前 builder/runtime 的解释器一致，但标签不是实际版本的可靠证据。后续升级需重新检查；本机后端回归使用 Python `3.14.5`，不替代目标 Linux 容器验收。
 
 若跨项目获取 helper package 或组件被拒绝，由平台管理员检查 `test/cicd` 对业务项目的 CI_JOB_TOKEN 授权及组件访问权限。优先运行 GitLab Pipeline editor 的 Validate，再提交到发布分支。
 
-## 3. 启用服务器部署
+## 3. 服务器部署和发布说明配置
 
-确认服务器及下表后，将 `.gitlab-ci.yml` 的 `deploy_strategy: none` 改为 `deploy_strategy: compose`。测试环境自动部署；正式环境的 `deploy-production` 由组件保留手动执行。
+Compose 和发布说明已在 CI 入口启用。首次运行前在 GitLab 配齐下表变量；测试环境自动部署，正式环境的 `deploy-production` 由组件保留手动执行。
 
 | 变量 | 类型/作用域 | 用途 |
 | --- | --- | --- |
@@ -47,11 +51,22 @@ Runner 必须支持公司组件使用的 GitLab Functions / `run:` steps，以�
 | SSH_KNOWN_HOSTS_STAGING / SSH_KNOWN_HOSTS_PRODUCTION | File | 经独立核对的主机指纹；非 22 端口使用对应 host:port 指纹 |
 | FIRE_APP_ENV_FILE | File，分别设置 staging / production 作用域 | 以 `deploy/fire-app.env.example` 为模板填写实际业务环境变量 |
 
+默认示例启用了发布说明，还需由平台在 GitLab CI/CD Settings 中提供以下变量；沿用已有有效配置，不在消费仓库重复定义：
+
+| 变量 | 类型 | 用途 |
+| --- | --- | --- |
+| CICD_RELEASE_NOTES_PROVIDER | Variable | 平台支持的发布说明模型提供方 |
+| CICD_RELEASE_NOTES_BASE_URL | Variable | 提供方 API 地址 |
+| CICD_RELEASE_NOTES_API_KEY | Variable，Masked | 提供方 API 凭据 |
+| CICD_RELEASE_NOTES_MODEL | Variable | 平台选定的模型 |
+
 目标机要求 Docker Engine、Docker Compose >= 2.30.0，以及 Linux amd64 环境。本项目使用本地 SQLite，API 和一个 worker 必须运行在同一主机，共享同一个持久化卷，不能多机共享 SQLite 或水平扩展副本。
 
-`.cicd/runtime.yml` 已预留正式 `8080 -> 8080`、测试 `18080 -> 8080`；这是待确认值。检查端口占用、入口网关和防火墙后再启用。平台会发布宿主机端口，真实 HTTPS、域名、51 MiB 视频上传限额和邑邑核对接口的 190 秒等待仍应由入口网关配置，参考 `deploy/nginx.conf.example`。不要将该示例当成可直接使用的证书配置。
+`.cicd/runtime.yml` 已预留正式 `8080 -> 8080`、测试 `18080 -> 8080`；这是待确认值。首次部署前检查端口占用、入口网关和防火墙。平台会发布宿主机端口，真实 HTTPS、域名、51 MiB 视频上传限额和邑邑核对接口的 190 秒等待仍应由入口网关配置，参考 `deploy/nginx.conf.example`。不要将该示例当成可直接使用的证书配置。
 
 ## 4. Compose 服务、数据及运行文件
+
+消费方式遵循默认示例；Dockerfile 和 Compose 保留消防服务必需的管理端构建、后台 worker 和持久化卷。运行 manifest 使用组件默认路径 `.cicd/runtime.yml`；其中 `FIRE_APP_ENV_FILE` 是本项目选择的 File 变量名，符合组件允许自定义 `gitlab_key` 的契约。未使用的 `secret_files` / `config_files` 保留空数组，不引入示例中的占位文件依赖。健康检查使用本项目实际存在的 `/readyz` 和 `/admin/`。
 
 - `app`：平台要求的主服务名，运行 API 并提供管理端。启动命令先执行 `python -m app.cli migrate`，成功后运行单进程 Uvicorn。迁移失败时不启动 API。
 - `worker`：使用同一提交镜像，API 健康后运行 `python -m app.worker`；负责天气监测、后台清理等任务。API 自身已有预约发布循环。
